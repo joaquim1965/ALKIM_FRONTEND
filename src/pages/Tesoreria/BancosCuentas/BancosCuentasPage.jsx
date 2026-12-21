@@ -23,11 +23,14 @@
  */
 
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import { importeATexto, textoAImporte } from '../../../utils/format';
 import {
     Landmark, Wallet, ChevronDown, Plus, Save, X as CloseIcon,
     Globe, Hash, Users, UserCheck, Coins, Pencil, CreditCard, KeyRound,
-    CalendarClock, ShieldCheck, Trash2,
+    CalendarClock, ShieldCheck, Trash2, Lock,
 } from 'lucide-react';
+import Toggle from '../../../components/UI/Toggle';
+import { useStore } from '../../../hooks/useStore';
 import DataTable from '../../../components/UI/DataTable';
 import Button from '../../../components/UI/Button';
 import Tooltip from '../../../components/UI/Tooltip';
@@ -37,7 +40,7 @@ import { apiFetch, authHeaders } from '../../../services/api';
 import { useTmTr } from '../../../contexts/TmTrContext';
 
 const VACIO_BANCO = { nombre: '', abreviatura: '', url: '', bic_swift: '', pais: 'ES' };
-const VACIO_CUENTA = { empresa_id: '', alias: '', iban: '', moneda: 'EUR', titulares: '', autorizado: '' };
+const VACIO_CUENTA = { empresa_id: '', alias: '', iban: '', moneda: 'EUR', titulares: '', autorizado: '', confidencial: false };
 const VACIO_TARJETA = {
     alias: '', titular: '', primeros_digitos: '', ultimos_digitos: '',
     fecha_caducidad: '', tipo_tarjeta: 'DEBITO', limite: '', referencia_gestor: '', activa: 1,
@@ -137,6 +140,9 @@ const Campo = ({ etiqueta, children }) => (
 // ───────────────────────────────────────────────────────────────────────────
 const BancosCuentasPage = () => {
     const { t } = useTmTr('BancosCuentas');
+    // Cuentas confidenciales (13/12/2026): solo las ve y marca un sysadmin (rol 4). El
+    // backend ya no las envía a nadie más; aquí solo se enseña el interruptor y el candado.
+    const esSysadmin = Number(useStore((s) => s.user)?.rol) === 4;
     const [bancos, setBancos] = useState([]);
     const [cuentas, setCuentas] = useState([]);
     const [empresas, setEmpresas] = useState([]);
@@ -278,6 +284,7 @@ const BancosCuentasPage = () => {
             moneda: cuenta.moneda || 'EUR',
             titulares: cuenta.titulares || '',
             autorizado: cuenta.autorizado || '',
+            confidencial: Number(cuenta.confidencial) === 1,
         });
     };
 
@@ -309,6 +316,7 @@ const BancosCuentasPage = () => {
             // de existir `entidad_id`. Se rellena aquí para que las dos columnas
             // no se contradigan.
             const cuerpo = { ...formCuenta, entidad_id: banco?.id, entidad: banco?.nombre || '' };
+            if (!esSysadmin) delete cuerpo.confidencial;   // el backend también lo ignora
             let renombrados = 0;
             if (editandoCuenta) {
                 const res = await gestionBancosService.updateCuenta(editandoCuenta, cuerpo);
@@ -379,7 +387,7 @@ const BancosCuentasPage = () => {
             ultimos_digitos: tarjeta.ultimos_digitos || '',
             fecha_caducidad: tarjeta.fecha_caducidad || '',
             tipo_tarjeta: tarjeta.tipo_tarjeta || 'DEBITO',
-            limite: tarjeta.limite ?? '',
+            limite: importeATexto(tarjeta.limite),   // con coma y punto de millares (09/12/2026)
             referencia_gestor: tarjeta.referencia_gestor || '',
             activa: tarjeta.activa ?? 1,
         });
@@ -389,7 +397,7 @@ const BancosCuentasPage = () => {
         e.preventDefault();
         setGuardando(true);
         try {
-            const cuerpo = { ...formTarjeta, cuenta_id: cuenta?.id };
+            const cuerpo = { ...formTarjeta, limite: textoAImporte(formTarjeta.limite), cuenta_id: cuenta?.id };   // al servidor, número con punto
             if (editandoTarjeta) {
                 await gestionBancosService.updateTarjeta(editandoTarjeta, cuerpo);
             } else {
@@ -421,7 +429,16 @@ const BancosCuentasPage = () => {
             id: 'alias',
             label: <span className="flex items-center gap-1.5"><Wallet size={13} /> {t('col_alias')}</span>,
             sortField: 'alias',
-            render: (c) => <span className="text-sm font-black tracking-tight">{c.alias}</span>,
+            render: (c) => (
+                <span className="flex items-center gap-1.5 text-sm font-black tracking-tight">
+                    {Number(c.confidencial) === 1 && (
+                        <Lock size={13} className="shrink-0" aria-label={t('confidencial', 'Confidencial')}>
+                            <title>{t('confidencial_hint', 'Solo la ven los sysadmin. Para el resto de usuarios no existe.')}</title>
+                        </Lock>
+                    )}
+                    {c.alias}
+                </span>
+            ),
         },
         {
             id: 'iban',
@@ -782,6 +799,16 @@ const BancosCuentasPage = () => {
                             <textarea rows={3} className="input-base w-full resize-none leading-snug" value={formCuenta.autorizado}
                                 onChange={(e) => setFormCuenta({ ...formCuenta, autorizado: e.target.value })} />
                         </Campo>
+                        {esSysadmin && (
+                            <div className="space-y-1">
+                                <Toggle
+                                    checked={Boolean(formCuenta.confidencial)}
+                                    onChange={(si) => setFormCuenta({ ...formCuenta, confidencial: si })}
+                                    label={<span className="flex items-center gap-1.5"><Lock size={14} />{t('confidencial', 'Confidencial')}</span>}
+                                />
+                                <p className="ml-1 text-xs text-on-surface2">{t('confidencial_hint', 'Solo la ven los sysadmin. Para el resto de usuarios no existe.')}</p>
+                            </div>
+                        )}
                         <div className="flex gap-3 border-t border-border pt-4">
                             <Button type="submit" variant="primary" size="lg" loading={guardando} leftIcon={<Save size={18} />}>
                                 {editandoCuenta ? t('boton_guardar_cambios') : t('boton_dar_alta')}
@@ -839,7 +866,8 @@ const BancosCuentasPage = () => {
 
                         <Campo etiqueta={t('campo_limite')}>
                             <input inputMode="decimal" className="input-base w-full font-mono" value={formTarjeta.limite}
-                                onChange={(e) => setFormTarjeta({ ...formTarjeta, limite: e.target.value.replace(',', '.') })} placeholder={t('ph_limite')} />
+                                onChange={(e) => setFormTarjeta({ ...formTarjeta, limite: e.target.value })}
+                                onBlur={() => { if (textoAImporte(formTarjeta.limite) != null) setFormTarjeta({ ...formTarjeta, limite: importeATexto(textoAImporte(formTarjeta.limite)) }); }} placeholder={t('ph_limite')} />
                         </Campo>
                         <Campo etiqueta={t('campo_ficha_completa')}>
                             <input className="input-base w-full" value={formTarjeta.referencia_gestor}

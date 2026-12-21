@@ -47,6 +47,9 @@ export default function LecturaCompraventa({ propiedadId, archivo, posicion, onC
   const [eleccion, setEleccion] = useState({});
   const [altas, setAltas] = useState({});         // nif → { marcado, porcentaje }
   const [fecha, setFecha] = useState('');
+  // Titulares que ya estaban con otra fecha de adquisición (02/12/2026): antes solo se avisaba y la
+  // fecha se quedaba mal (p. ej. el día del alta). Ahora se propone corregirla con la de la escritura.
+  const [corregirFecha, setCorregirFecha] = useState(true);
   const [ocupado, setOcupado] = useState('');
   const [error, setError] = useState('');
 
@@ -69,7 +72,8 @@ export default function LecturaCompraventa({ propiedadId, archivo, posicion, onC
 
   const cambios = lectura ? cambiosElegidos(CAMPOS, lectura.leidos, lectura.actuales, eleccion) : {};
   const nuevos = (lectura?.compradores || []).filter((c) => c.entidad_id && altas[c.nif]?.marcado);
-  const n = Object.keys(cambios).length + nuevos.length;
+  const conOtraFecha = fecha ? (lectura?.titulares || []).filter((x) => String(x.fecha_adquisicion || '').slice(0, 10) !== fecha) : [];
+  const n = Object.keys(cambios).length + nuevos.length + (corregirFecha && conOtraFecha.length ? 1 : 0);
   const yaTitular = (c) => (lectura?.titulares || []).some((x) => Number(x.titular_id) === Number(c.entidad_id));
 
   const aplicar = async () => {
@@ -86,6 +90,9 @@ export default function LecturaCompraventa({ propiedadId, archivo, posicion, onC
           tipo_derecho: 'PLENO_DOMINIO', titulo_adquisicion: 'COMPRAVENTA', fecha_adquisicion: fecha,
           notas: lectura.compra?.protocolo ? `Escritura nº ${lectura.compra.protocolo}${lectura.compra.notario ? ` · ${lectura.compra.notario}` : ''}`.slice(0, 255) : undefined,
         }) });
+      }
+      if (corregirFecha) {
+        for (const x of conOtraFecha) await pedir(`/propiedades/${propiedadId}/titulares/${x.id}`, { method: 'PUT', body: JSON.stringify({ fecha_adquisicion: fecha }) }); // eslint-disable-line no-await-in-loop
       }
       if ('precio_compra' in cambios) await pedir(`/propiedades/${propiedadId}/precio-compra`, { method: 'PUT', body: JSON.stringify({ precio_compra: precio }) });
       await onAplicado?.(ficha);
@@ -172,6 +179,15 @@ export default function LecturaCompraventa({ propiedadId, archivo, posicion, onC
                 <CampoFecha value={fecha} onChange={(e) => setFecha(e.target.value)} className={CLASE_INPUT} disabled={Boolean(ocupado)} />
               </Campo>
             </div>
+            {conOtraFecha.length > 0 && (
+              <label className="flex cursor-pointer items-start gap-3 text-sm font-bold">
+                <input type="checkbox" className="mt-0.5 h-5 w-5" checked={corregirFecha} disabled={Boolean(ocupado)} onChange={(e) => setCorregirFecha(e.target.checked)} />
+                <span>
+                  {t('cv_corregir_fecha', 'Poner también esta fecha a los titulares que ya están:')}{' '}
+                  {conOtraFecha.map((x) => `${x.titular_nombre} (${t('ahora', 'ahora')} ${fechaEs(x.fecha_adquisicion)})`).join(', ')}
+                </span>
+              </label>
+            )}
           </section>
         )}
 

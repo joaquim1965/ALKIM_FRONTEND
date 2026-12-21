@@ -15,10 +15,12 @@
  * Textos: s_dictionary, contexto «Documentos» y «CategoriaArchivo» (4 idiomas).
  */
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Upload, Download, Trash2, Pencil, Plus, ChevronDown, ChevronRight, ChevronsDownUp, ChevronsUpDown, ScanText, Link2, Unlink, AlertTriangle, Lock, CheckCircle2, X, Eye, EyeOff, KeyRound, RotateCw } from 'lucide-react';
+import { Upload, Download, Trash2, Pencil, Plus, ChevronDown, ChevronRight, ChevronsDownUp, ChevronsUpDown, ScanText, Link2, Unlink, AlertTriangle, Lock, CheckCircle2, X, Eye, EyeOff, KeyRound, RotateCw, ArrowUp, ArrowDown } from 'lucide-react';
 import ZonaArchivos, { VentanaEmergente, carpetasDe, conRuta, rutaArchivo } from '../UI/ZonaArchivos';
 import SelectLista from '../UI/SelectLista';
 import TiposDocumento, { confirmarBorrarGrupo } from './TiposDocumento';
+import { destinoIrpf, nombreCasillaIrpf } from '../../utils/casillasIrpf';
+import CampoCasillaIrpf from './CampoCasillaIrpf';
 import VisorOffice, { esOffice } from './VisorOffice';
 import VisorFactura from './VisorFactura';
 import { useStore } from '../../hooks/useStore';
@@ -30,6 +32,7 @@ import { useTmTr } from '../../contexts/TmTrContext';
 import { formatTamano, formatImporte } from '../../utils/format';
 import { leerDocumentoIdentidad, leerDomicilio } from '../../utils/lectorDni';
 import { normalizarImagen, LADO_DNI, LADO_A4 } from '../../utils/imagenes';
+import { ventanaTrasError } from '../../utils/avisoVentana';
 import { Campo, Casilla, AvisoError, AvisoOk, CLASE_INPUT, Recuadro, claseFila, BotonFila , BotonAnadir, VentanaModal } from '../UI/TemaPagina';
 import CampoFecha from '../UI/CampoFecha';
 
@@ -190,13 +193,14 @@ const REVISAR = ['domicilio', 'municipio', 'provincia'];
  *                      (plegable; abierto el año en curso), hay filtro de ejercicio y, al
  *                      subir sin ejercicio, se pone el año de la fecha del documento (o el actual).
  */
-export default function DocumentosObjeto({ tabla, id, soloLectura = false, onDocumentoIdentidad, ficha = null, onDatosDocumento, onSubido, leibles = [], onLeer, grupo = null, excluirGrupo = null, avisoExcluido = '', porAnyo = false, destinos = null, tipoHacienda = false, conRaiz = false, conEnlaces = true }) {
+export default function DocumentosObjeto({ tabla, id, soloLectura = false, onDocumentoIdentidad, ficha = null, onDatosDocumento, onSubido, leibles = [], onLeer, grupo = null, excluirGrupo = null, avisoExcluido = '', porAnyo = false, destinos = null, tipoHacienda = false, conRaiz = false, conEnlaces = true, version = 0 }) {
   const { t } = useTmTr('Documentos');
   const { t: tc } = useTmTr('CategoriaArchivo');
   const [datos, setDatos] = useState(null);
   const [error, setError] = useState('');
   const [retencion, setRetencion] = useState(null);
   const [visorFactura, setVisorFactura] = useState(null);
+  const [verCasillas, setVerCasillas] = useState(false);   // ventana «C»: casillas IRPF (11/12/2026)
   const [aviso, setAviso] = useState('');
   const [ocupado, setOcupado] = useState(false);
   const [subida, setSubida] = useState(null);
@@ -207,6 +211,19 @@ export default function DocumentosObjeto({ tabla, id, soloLectura = false, onDoc
   // API: GET / PUT /users/me/estado/:clave (BACKEND/controllers/estadoUsuarioController.js).
   const clavePlegados = `documentos.plegados.${tabla}.${id}`;
   const [plegados, setPlegados] = useState(() => new Set());
+  // Orden de las facturas dentro de cada año (09/12/2026, petición del usuario): por nombre
+  // o por total, pulsando el rótulo de la columna en la fila del año. Por defecto, nombre ascendente.
+  const [ordenFacturas, setOrdenFacturas] = useState({ campo: 'nombre', asc: true });
+  const cambiarOrden = (campo) => setOrdenFacturas((o) => (o.campo === campo ? { campo, asc: !o.asc } : { campo, asc: true }));
+  const ordenarFacturas = (lista) => {
+    if (!tipoHacienda) return lista;
+    const nombre = (a) => String((a.es_enlace && a.enlace_nombre) || a.nombre_original || '');
+    const total = (a) => (Number(a.con_datos_factura) === 1 && a.factura_total != null ? Number(a.factura_total) : -1);
+    const signo = ordenFacturas.asc ? 1 : -1;
+    return [...lista].sort((a, b) => signo * (ordenFacturas.campo === 'total'
+      ? (total(a) - total(b)) || nombre(a).localeCompare(nombre(b), undefined, { numeric: true, sensitivity: 'base' })
+      : nombre(a).localeCompare(nombre(b), undefined, { numeric: true, sensitivity: 'base' })));
+  };
   const plegadosLeidos = useRef(false);   // no se guarda nada hasta haber leído lo guardado
   useEffect(() => {
     let vivo = true;
@@ -280,7 +297,11 @@ export default function DocumentosObjeto({ tabla, id, soloLectura = false, onDoc
     }
     catch (e) { setError(e.message); }
   }, [tabla, id, grupo, claveExcluidos, conRaiz, conEnlaces]); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => { cargar(); }, [cargar]);
+  // `version` (09/12/2026, petición del usuario): cuando la pantalla de fuera cambia algo (p. ej. al
+  // guardar los datos de una factura leída), sube `version` y aquí se recarga la lista SIN
+  // desmontar el componente: los años abiertos, el orden y la posición se conservan. Antes la
+  // pestaña Facturas se remontaba con `key` y volvía con todos los años cerrados.
+  useEffect(() => { cargar(); }, [cargar, version]);
   // Botón «Recargar» (15/10/2026): vuelve a pedir la lista sin recargar la
   // página; se conservan el tipo elegido, lo plegado y la posición.
   // También vuelve a pedir los textos (nombres de los tipos), por si se han
@@ -411,6 +432,21 @@ export default function DocumentosObjeto({ tabla, id, soloLectura = false, onDoc
   // DNI se suben juntos y cada uno sale con su nombre. El nombre es el
   // propuesto por el tipo, salvo que el usuario lo cambie.
   const categoria = (id) => datos?.categorias.find((x) => String(x.id) === String(id));
+  // Autorizaciones de imagen de los vídeos testimonio (03/12/2026, petición del usuario): un vídeo
+  // (MARKETING_VIDEO) se sube y se guarda con al menos una autorización (MARKETING_AUTORIZACION).
+  const esVideoCat = (id) => categoria(id)?.codigo === 'MARKETING_VIDEO';
+  const autorizacionesDisponibles = (datos?.archivos || []).filter((x) => x.categoria_codigo === 'MARKETING_AUTORIZACION' && x.principal);
+  const esVideoSubida = (s) => Boolean(s) && (esVideoCat(s.categoria_id) || s.ficheros.some((_, i) => esVideoCat(s.detalles?.[i]?.categoria_id)));
+  /** Casillas para elegir las autorizaciones de un vídeo (texto seleccionable para el lector de pantalla). */
+  const listaAutorizaciones = (elegidas, onCambio) => (
+    <fieldset className="space-y-2 rounded-2xl border border-border p-3">
+      <legend className="px-2 text-[11px] font-black uppercase tracking-widest">{t('autorizaciones_video', 'Autorizaciones de imagen de este vídeo (al menos una)')}</legend>
+      {autorizacionesDisponibles.length ? autorizacionesDisponibles.map((x) => (
+        <Casilla key={x.id} etiqueta={x.nombre_original} checked={elegidas.includes(x.id)}
+          onChange={(v) => onCambio(v ? [...elegidas, x.id] : elegidas.filter((id) => id !== x.id))} />
+      )) : <p className="select-text text-sm font-bold">{t('sin_autorizaciones', 'Sube primero la autorización de imagen firmada (tipo «Autorizaciones»): sin ella no se puede subir el vídeo.')}</p>}
+    </fieldset>
+  );
   /** «Compra › Vendedor docs»: el tipo y los que tiene encima, traducidos (02/11/2026). */
   const rutaTipo = (g) => {
     const nombres = [];
@@ -433,8 +469,8 @@ export default function DocumentosObjeto({ tabla, id, soloLectura = false, onDoc
   const nombreHacienda = (v) => t(`hacienda_${v}`, (TIPOS_HACIENDA.find(([k]) => k === v) || [null, v])[1]);
   const ayudaHacienda = (v) => t(`hacienda_ayuda_${v}`, (TIPOS_HACIENDA.find(([k]) => k === v) || [])[2] || '');
   // Valor de un archivo de la subida: el elegido a mano o el propuesto por su tipo (o el de la carpeta base).
-  const haciendaDeDetalle = (det, sub) => (det?.haciendaManual ? det.tipo_hacienda
-    : haciendaDe(det?.carpeta ? baseCarpetas(sub)?.id : (det?.categoria_id ?? sub.categoria_id))) || '';
+  // Desde el 09/12/2026 el tipo lo define siempre la carpeta (no hay elección a mano).
+  const haciendaDeDetalle = (det, sub) => haciendaDe(det?.carpeta ? baseCarpetas(sub)?.id : (det?.categoria_id ?? sub.categoria_id)) || '';
   /** ¿El tipo `id` es `ancestro` o cuelga de él (en cualquier nivel)? (24/11/2026) */
   const estaDentroDe = (id, ancestro) => {
     let c = categoria(id);
@@ -659,7 +695,7 @@ export default function DocumentosObjeto({ tabla, id, soloLectura = false, onDoc
     if (destinos && !subida.destino) return setError(t('falta_destino', 'Indica a qué va: {e} o {b}.').replace('{e}', destinos.etiqueta.toLowerCase()).replace('{b}', destinos.base));
     if (tipoHacienda) {
       const faltan = subida.ficheros.filter((f, i) => !haciendaDeDetalle(subida.detalles[i] || { categoria_id: subida.categoria_id }, subida)).map((f) => f.name);
-      if (faltan.length) return setError(t('falta_tipo_hacienda', 'Indica el tipo para Hacienda de: {n}.').replace('{n}', faltan.join(', ')));
+      if (faltan.length) return setError(t('falta_tipo_hacienda', 'Elige una carpeta con tipo para Hacienda para: {n}.').replace('{n}', faltan.join(', ')));
     }
     // Periodo y fecha (04/11/2026, petición del usuario): si el ejercicio no es el año de la fecha
     // del documento, se avisa; pulsando «Subir» otra vez se sube igualmente.
@@ -671,6 +707,7 @@ export default function DocumentosObjeto({ tabla, id, soloLectura = false, onDoc
         return setError(t('periodo_no_coincide', 'El ejercicio ({e}) no coincide con el año de la fecha del documento ({a}). Corrígelo o pulsa «Subir» otra vez para subirlo igualmente.').replace('{e}', ej).replace('{a}', anyoFecha));
       }
     }
+    if (esVideoSubida(subida) && !(subida.autorizaciones || []).length) return setError(t('falta_autorizacion', 'Elige al menos una autorización de imagen para el vídeo.'));
     setOcupado(true); setError('');
     const subidos = [];
     const repetidos = []; // ya subidos antes (misma huella, 29/10/2026): se saltan y se avisa al final
@@ -707,12 +744,19 @@ export default function DocumentosObjeto({ tabla, id, soloLectura = false, onDoc
         const cadDni = cambiosFicha(subida).fecha_caducidad_doc || fecha(fichaDoc?.fecha_caducidad_doc) || subida.doc.fecha_caducidad_doc;
         const valores = { ...subida, categoria_id: det.categoria_id, fecha_caducidad: esDni ? (cadDni || '') : subida.fecha_caducidad };
         // Facturas (15/10/2026): sin ejercicio, el año de la fecha del documento o el actual.
-        if (porAnyo && !valores.ejercicio) valores.ejercicio = (valores.fecha_documento || '').slice(0, 4) || anyoActual;
+        // Antes que el actual, el del nombre del archivo (11/12/2026): «2024.06 IBI.pdf» es de 2024; si trae día
+        // («2024.09.29 IKEA.pdf»), también la fecha. Si no, unos recibos de 2024 se iban al ejercicio en curso.
+        if (porAnyo && !valores.ejercicio) {
+          const delNombre = String(fichero.name || '').match(/^(20\d{2}|19\d{2})(?:[.\-_ ](0[1-9]|1[0-2]))?(?:[.\-_ ](0[1-9]|[12]\d|3[01]))?(?!\d)/);
+          if (delNombre && !valores.fecha_documento && delNombre[2] && delNombre[3]) valores.fecha_documento = `${delNombre[1]}-${delNombre[2]}-${delNombre[3]}`;
+          valores.ejercicio = (valores.fecha_documento || '').slice(0, 4) || (delNombre ? delNombre[1] : '') || anyoActual;
+        }
         for (const k of ['categoria_id', 'fecha_documento', 'ejercicio', 'sufijo', 'fecha_caducidad', 'descripcion']) if (valores[k] !== '') fd.append(k, valores[k]);
         fd.append('confidencial', subida.confidencial ? '1' : '0');
         if (tipoHacienda) fd.append('tipo_hacienda', haciendaDeDetalle(base, subida));
         if (nombreDe(det, subida)) fd.append('nombre', nombreDe(det, subida));
         if (det.contrasena) fd.append('contrasena', det.contrasena);
+        if (esVideoCat(det.categoria_id)) fd.append('autorizaciones', (subida.autorizaciones || []).join(','));
         let subido;
         try {
           const respuesta = await pedir('/files', { method: 'POST', body: fd });
@@ -798,7 +842,7 @@ export default function DocumentosObjeto({ tabla, id, soloLectura = false, onDoc
         enlace.href = data.url; enlace.rel = 'noopener';
         document.body.appendChild(enlace); enlace.click(); enlace.remove();
       }
-    } catch (e) { ventana?.close(); setError(e.message); }
+    } catch (e) { ventanaTrasError(ventana, e); setError(e.message); }   // sin R2: aviso en la pestaña (02/12/2026)
   };
 
   // Certificado: se descarga descifrado (solo propietario/administrador, queda auditado).
@@ -857,6 +901,7 @@ export default function DocumentosObjeto({ tabla, id, soloLectura = false, onDoc
     setOcupado(true); setError('');
     try {
       const c = edicion.campos;
+      if (esVideoCat(c.categoria_id) && !(c.autorizaciones || []).length) throw new Error(t('falta_autorizacion', 'Elige al menos una autorización de imagen para el vídeo.'));
       const ejercicio = String(c.ejercicio || '').trim();
       const sufijo = String(c.sufijo || '').trim().toUpperCase();
       const respEdicion = await pedir(`/files/${edicion.archivo.id}`, { method: 'PATCH', body: JSON.stringify({
@@ -895,6 +940,9 @@ export default function DocumentosObjeto({ tabla, id, soloLectura = false, onDoc
       // Contrato creado con este documento (05/11/2026): se avisa de que se borra con él.
       const contratos = r?.data?.contratos || [];
       const delContrato = contratos.length ? ` ${t('borra_contratos', 'También se borrará el contrato {codigos}, que se creó con este documento.').replace('{codigos}', contratos.map((c) => c.codigo).join(', '))}` : '';
+      // Autorización de imagen (03/12/2026): sus vídeos testimonio van con ella a la papelera.
+      const videos = r?.data?.videos || [];
+      const conVideos = videos.length ? ` ${t('arrastra_videos', 'También se mandarán a la papelera estos vídeos testimonio, porque dependen de esta autorización: {v}.').replace('{v}', videos.map((v) => `«${v.nombre}»`).join(', '))}` : '';
       setRetencion({
         archivo: a,
         confirmar: true,
@@ -904,7 +952,7 @@ export default function DocumentosObjeto({ tabla, id, soloLectura = false, onDoc
         enlaces: enlacesDe(a),
         mensaje: (enPlazo
           ? `${r.data.mensaje} ${t('retencion_forzar', 'Si se subió por error, puedes eliminarlo igualmente (irá a la papelera).')}`
-          : t('confirmar_papelera', '¿Mover «{nombre}» a la papelera? Se puede restaurar durante 30 días.').replace('{nombre}', a.nombre_original)) + delContrato,
+          : t('confirmar_papelera', '¿Mover «{nombre}» a la papelera? Se puede restaurar durante 30 días.').replace('{nombre}', a.nombre_original)) + delContrato + conVideos,
       });
     } catch (e) { setRetencion({ archivo: a, mensaje: e.message, confirmar: false }); }
   };
@@ -993,8 +1041,27 @@ export default function DocumentosObjeto({ tabla, id, soloLectura = false, onDoc
   };
 
   // Una fila de documento (15/10/2026: función para poder agruparlas por año).
-  const filaArchivo = (a, i) => (
-              <li key={a.es_enlace ? `enlace-${a.enlace_id}` : a.id} className={`flex flex-wrap items-center gap-3 px-4 py-2 ${caducado(a) ? 'bg-destructive text-on-destructive' : claseFila(i)}`}>
+  /** Factura con datos cuya base + IVA no da el total (diferencia de más de 2 céntimos). */
+  // «Gastos de la hipoteca» (10/12/2026, petición del usuario): columnas Total · Intereses · Comisiones · Capital en vez
+  // de Total · IVA · Base; descuadra si intereses + capital + comisiones no da el total.
+  const esHipoteca = (codigo) => codigo === 'FACT_HIPOTECA';
+  const columnasFactura = (hip) => (hip
+    ? [['total', t('total_factura', 'Total'), 'factura_total'], ['intereses', t('intereses_factura', 'Intereses'), 'factura_intereses'],
+      ['comisiones', t('comisiones_factura', 'Comisiones'), 'factura_comisiones'], ['capital', t('capital_factura', 'Capital'), 'factura_capital']]
+    : [['total', t('total_factura', 'Total'), 'factura_total'], ['iva', t('iva_factura', 'IVA'), 'factura_iva'], ['base', t('base_factura', 'Base'), 'factura_base']]);
+  const descuadrada = (a) => {
+    // En los de la compra, el total puede llevar suplidos sin IVA (notaría, gestoría): no es un descuadre.
+    if (Number(a.con_datos_factura) !== 1 || a.factura_total == null || Number(a.datos_compra) === 1) return false;
+    if (esHipoteca(a.categoria_codigo) && (a.factura_intereses != null || a.factura_capital != null)) {
+      return Math.abs(Number(a.factura_intereses || 0) + Number(a.factura_capital || 0) + Number(a.factura_comisiones || 0) - Number(a.factura_total)) > 0.02;
+    }
+    return a.factura_base != null && a.factura_iva != null && Math.abs(Number(a.factura_base) + Number(a.factura_iva) - Number(a.factura_total)) > 0.02;
+  };
+  // `sangria` (17/12/2026, petición del usuario): 1 = dentro de un año, 2 = dentro de un tipo de suministro, para que
+  // se vea a qué grupo pertenece la fila.
+  const filaArchivo = (a, i, sangria = 0) => (
+              // Al clicarla queda marcada con el color del tema: lo hace utils/filaMarcada.js para todas las tablas (14/12/2026).
+              <li key={a.es_enlace ? `enlace-${a.enlace_id}` : a.id} className={`flex flex-wrap items-center gap-3 py-2 pr-4 ${['pl-4', 'pl-10', 'pl-16'][sangria] || 'pl-4'} ${caducado(a) ? 'bg-destructive text-on-destructive' : claseFila(i)}`}>
                 {/* Acciones a la izquierda, como en todas las listas */}
                 <span className="flex shrink-0 items-center gap-0.5">
                   {!Number(a.cifrado) && a.extension !== 'zip' && <BotonFila icono={<Eye size={15} />} titulo={t('ver', 'Ver')} onClick={() => descargar(a, 'ver')} />}
@@ -1007,24 +1074,28 @@ export default function DocumentosObjeto({ tabla, id, soloLectura = false, onDoc
                     {a.es_enlace && <BotonFila icono={<Unlink size={15} />} titulo={esFoto(a) ? t('quitar_enlace', 'Quitar enlace (la foto original no se toca)') : t('quitar_enlace_doc', 'Quitar enlace (el documento original no se toca)')} onClick={() => quitarEnlace(a)} />}
                     {a.es_enlace && <BotonFila icono={<Pencil size={15} />} titulo={t('enlace_renombrar', 'Cambiar el nombre del enlace')} onClick={() => { setError(''); setEnlace({ archivo: a, enlace_id: a.enlace_id, nombre: a.enlace_nombre || '' }); }} />}
                     {!a.es_enlace && a.principal && <BotonFila icono={<Link2 size={15} />} titulo={t('enlazar', 'Ver también en otro tipo…')} onClick={() => { setError(''); setEnlace({ archivo: a, categoria_id: '', nombre: '' }); }} />}
-                    {!a.es_enlace && <BotonFila icono={<Pencil size={15} />} titulo={t('editar', 'Editar')} onClick={() => setEdicion({ archivo: a, destino: destinoDe(a), campos: { nombre: String(a.nombre_original || '').replace(/\.[^.]+$/, ''), categoria_id: a.categoria_id, fecha_documento: fecha(a.fecha_documento), ejercicio: a.ejercicio || '', sufijo: a.sufijo || '', fecha_caducidad: fecha(a.fecha_caducidad), descripcion: a.descripcion || '', confidencial: Boolean(Number(a.confidencial)), ...(tipoHacienda ? { tipo_hacienda: a.tipo_hacienda || haciendaDe(a.categoria_id) } : {}) } })} />}
+                    {!a.es_enlace && <BotonFila icono={<Pencil size={15} />} titulo={t('editar', 'Editar')} onClick={() => { setError(''); setEdicion({ archivo: a, destino: destinoDe(a), campos: { nombre: String(a.nombre_original || '').replace(/\.[^.]+$/, ''), categoria_id: a.categoria_id, fecha_documento: fecha(a.fecha_documento), ejercicio: a.ejercicio || '', sufijo: a.sufijo || '', fecha_caducidad: fecha(a.fecha_caducidad), descripcion: a.descripcion || '', confidencial: Boolean(Number(a.confidencial)), autorizaciones: (a.autorizaciones || []).map((x) => x.id), ...(tipoHacienda ? { tipo_hacienda: a.tipo_hacienda || haciendaDe(a.categoria_id), casilla_irpf: a.factura_casilla_irpf || '' } : {}) } }); }} />}
                     {a.principal && <BotonFila icono={<Trash2 size={15} />} titulo={t('papelera', 'Mover a la papelera')} onClick={() => papelera(a)} />}
                   </>}
                 </span>
                 <div className="min-w-0 flex-1">
-                  <p className="truncate text-sm font-black tracking-tight">
+                  <p className="flex min-w-0 flex-wrap items-center gap-y-1 text-sm font-black tracking-tight [&>*]:shrink-0">
+                    {/* 20/12/2026: en fila flexible; si no, con la etiqueta «Pendiente de subir» el nombre quedaba fuera y solo se veía «…». El nombre entero, en otra línea si no cabe. */}
                     {caducado(a) && <span className="mr-2 rounded-full border-2 border-on-destructive px-2 text-[10px] uppercase tracking-widest">{t('caducado', 'Caducado')}</span>}
                     {Number(a.confidencial) === 1 && <Lock size={13} className="mr-1 inline" aria-label={t('confidencial_corto', 'Confidencial')} />}
                     {Number(a.cifrado) === 1 && <KeyRound size={13} className="mr-1 inline" aria-label={t('cifrado', 'Guardado cifrado')} />}
                     {Number(a.subida_pendiente) === 1 && <span className="mr-2 rounded-full border-2 border-on-destructive bg-destructive px-2 text-[10px] uppercase tracking-widest text-on-destructive">{t('pendiente_subir', 'Pendiente de subir')}</span>}
                     {Number(a.cifrado)
-                      ? <span title={t('cifrado', 'Guardado cifrado')}>{(a.es_enlace && a.enlace_nombre) || a.nombre_original}</span>
-                      : <button type="button" onClick={() => descargar(a, 'ver')} title={t('ver', 'Ver')} className="truncate text-left underline-offset-2 hover:underline">{(a.es_enlace && a.enlace_nombre) || a.nombre_original}</button>}
+                      ? <span title={t('cifrado', 'Guardado cifrado')} className="min-w-0 !shrink break-words">{(a.es_enlace && a.enlace_nombre) || a.nombre_original}</span>
+                      : <button type="button" onClick={() => descargar(a, 'ver')} title={t('ver', 'Ver')} className="min-w-0 !shrink break-words text-left underline-offset-2 hover:underline">{(a.es_enlace && a.enlace_nombre) || a.nombre_original}</button>}
                   </p>
                   <p className="text-xs font-bold">
                     {[fecha(a.fecha_documento), periodoYSufijo(a), tamano(a.tamanyo_bytes),
                       a.tipo_hacienda && `${t('hacienda_corto', 'Hacienda')}: ${nombreHacienda(a.tipo_hacienda)}`,
-                      tipoHacienda && !Number(a.con_datos_factura) && t('sin_datos_factura', 'sin datos para Hacienda'),
+                      // Documentos de la compra (20/12/2026): sus importes salen de la pestaña Compra.
+                      tipoHacienda && Number(a.datos_compra) === 1 && t('datos_en_compra', 'importes de la pestaña Compra'),
+                      tipoHacienda && a.incluido_en && t('incluido_en', 'incluida en «{n}»').replace('{n}', a.incluido_en),
+                      tipoHacienda && !a.incluido_en && !Number(a.con_datos_factura) && t('sin_datos_factura', 'sin datos para Hacienda'),
                       a.fecha_caducidad && `${t('caduca', 'caduca')} ${fecha(a.fecha_caducidad)}`,
                       a.es_enlace ? (a.enlace_nombre ? t('enlace_doc_nombre', 'Enlace a «{n}», que está en «{c}»').replace('{n}', a.nombre_original)
                         : esFoto(a) ? t('enlace_de', 'Enlace: la foto está en «{c}»') : t('enlace_doc_de', 'Enlace: el documento está en «{c}»')).replace('{c}', carpetaOriginal(a))
@@ -1049,6 +1120,9 @@ export default function DocumentosObjeto({ tabla, id, soloLectura = false, onDoc
                       ))}
                     </p>
                   )}
+                  {/* Testimonios (03/12/2026): qué autorizaciones tiene cada vídeo y qué vídeos dependen de cada autorización. */}
+                  {a.autorizaciones?.length > 0 && <p className="select-text text-xs font-bold">{t('autorizado_por', 'Autorizaciones')}: {a.autorizaciones.map((x) => x.nombre_original).join(', ')}</p>}
+                  {a.videos?.length > 0 && <p className="select-text text-xs font-bold">{t('videos_de_autorizacion', 'Vídeos')}: {a.videos.map((x) => x.nombre_original).join(', ')}</p>}
                   {/* Dónde más se ve (19/11/2026): sus enlaces a otros tipos, con su nombre si lo tienen. */}
                   {!a.es_enlace && enlacesDe(a).length > 0 && (
                     <p className="select-text text-xs font-bold">
@@ -1062,11 +1136,24 @@ export default function DocumentosObjeto({ tabla, id, soloLectura = false, onDoc
                 </div>
                 {/* Facturas (04/11/2026, petición del usuario): tres columnas tras el documento —
                     Total · IVA · Base—, alineadas a la derecha. Vacías si no hay datos. */}
-                {tipoHacienda && [
-                  ['total', t('total_factura', 'Total'), a.factura_total],
-                  ['iva', t('iva_factura', 'IVA'), a.factura_iva],
-                  ['base', t('base_factura', 'Base'), a.factura_base],
-                ].map(([k, rot, v]) => (
+                {/* Facturas (09/12/2026, petición del usuario): columna de aviso entre el nombre y el Total; si base + IVA ≠ total
+                    (más de 2 céntimos), señal de peligro del color del texto, con el motivo en el tooltip. */}
+                {/* Casilla IRPF propia de la factura (11/12/2026): se ve junto a la factura; si no, va a la de su carpeta. */}
+                {tipoHacienda && a.factura_casilla_irpf && (
+                  <span className="shrink-0 text-xs font-black select-text" title={t('casilla_propia', 'Casilla propia')}>
+                    {t('casilla_corta', 'Casilla')}: {a.factura_casilla_irpf}
+                  </span>
+                )}
+                {tipoHacienda && (
+                  <span className="flex w-6 shrink-0 justify-center">
+                    {descuadrada(a) && (
+                      <AlertTriangle size={16} strokeWidth={3} role="img"
+                        aria-label={esHipoteca(a.categoria_codigo) ? t('factura_descuadrada_hip', 'El total no coincide con intereses + capital + comisiones') : t('factura_descuadrada', 'El total no coincide con la base + IVA')}
+                        title={esHipoteca(a.categoria_codigo) ? t('factura_descuadrada_hip', 'El total no coincide con intereses + capital + comisiones') : t('factura_descuadrada', 'El total no coincide con la base + IVA')} />
+                    )}
+                  </span>
+                )}
+                {tipoHacienda && columnasFactura(esHipoteca(a.categoria_codigo)).map(([k, rot, campo]) => [k, rot, a[campo]]).map(([k, rot, v]) => (
                   <div key={k} className="w-28 shrink-0 text-right">
                     <p className="text-[10px] font-black uppercase tracking-widest">{rot}</p>
                     <p className={`select-text font-mono text-sm ${k === 'total' ? 'font-black' : 'font-bold'}`}>
@@ -1105,30 +1192,104 @@ export default function DocumentosObjeto({ tabla, id, soloLectura = false, onDoc
       if (!grupos.has(y)) grupos.set(y, []);
       grupos.get(y).push(a);
     }
-    if (!grupos.size) return g.archivos.map(filaArchivo);
+    if (!grupos.size) return ordenarFacturas(g.archivos).map(filaArchivo);
     const anyos = [...grupos.keys()].sort((a, b) => {
       const [ya, sa = ''] = a.split('|'); const [yb, sb = ''] = b.split('|');
       return (ya === 'sin') - (yb === 'sin') || Number(yb) - Number(ya) || sa.localeCompare(sb, undefined, { numeric: true });
     });
+    // Fila de grupo (año, año-sufijo o tipo de suministro) con la suma de Total · IVA · Base de sus facturas.
+    // `nivel` 1 = dentro del año (sangrada); `lapiz` = cambiar a la vez ejercicio y sufijo de sus documentos.
+    const filaGrupo = ({ clave, titulo, lista, abierto, onPlegar, nivel = 0, lapiz = null }) => (
+      <li key={clave} className={`flex items-center border-b border-border text-on-surface1 ${nivel ? 'bg-surface1' : 'bg-surface2'}`}>
+        <button type="button" onClick={onPlegar} aria-expanded={abierto}
+          className={`flex items-center gap-2 py-1.5 pr-4 text-left text-[11px] font-black uppercase tracking-widest transition-colors hover:bg-surface-hover hover:text-on-surface-hover ${nivel ? 'pl-10' : 'pl-4'}`}>
+          <ChevronRight size={16} className={`transition-transform ${abierto ? 'rotate-90' : ''}`} />
+          {titulo} ({lista.length})
+        </button>
+        {lapiz}
+        {/* Facturas (09/12/2026, petición del usuario): en la fila del grupo, la SUMA de Total · IVA · Base
+            de las facturas del grupo que tienen datos, en las mismas columnas que cada factura. */}
+        {tipoHacienda && (() => {
+          const conDatos = lista.filter((a) => Number(a.con_datos_factura) === 1);
+          const suma = (campo) => conDatos.reduce((n, a) => n + (Number(a[campo]) || 0), 0);
+          // Rótulo de columna que ordena (09/12/2026): flecha arriba/abajo en la columna activa.
+          const Rotulo = ({ campo, texto }) => (
+            <button type="button" onClick={() => cambiarOrden(campo)}
+              title={t('ordenar_por', 'Ordenar por {c}').replace('{c}', texto.toLowerCase())} aria-label={t('ordenar_por', 'Ordenar por {c}').replace('{c}', texto.toLowerCase())}
+              className="inline-flex items-center gap-1 text-[10px] font-black uppercase tracking-widest hover:underline">
+              {texto}{ordenFacturas.campo === campo && (ordenFacturas.asc ? <ArrowUp size={11} /> : <ArrowDown size={11} />)}
+            </button>
+          );
+          return (
+            <span className="ml-auto flex items-center gap-3 px-4" title={t('suma_anyo', 'Suma de {n} factura(s) con datos').replace('{n}', conDatos.length)}>
+              <span className="shrink-0 text-right">{!nivel && <Rotulo campo="nombre" texto={t('nombre_factura', 'Nombre')} />}</span>
+              {columnasFactura(esHipoteca(g.codigo)).map(([k, rot, campo]) => [k, rot, suma(campo)]).map(([k, rot, v]) => (
+                <span key={k} className="w-28 shrink-0 text-right">
+                  {nivel ? null : (k === 'total' ? <span className="block"><Rotulo campo="total" texto={rot} /></span> : <span className="block text-[10px] font-black uppercase tracking-widest">{rot}</span>)}
+                  <span className={`block select-text font-mono text-sm ${k === 'total' ? 'font-black' : 'font-bold'}`}>{conDatos.length ? formatImporte(v, '€') : ''}</span>
+                </span>
+              ))}
+            </span>
+          );
+        })()}
+      </li>
+    );
+    const lapizDe = (titulo, lista, anyoG, sufijoG) => {
+      // Lápiz (02/11/2026): cambiar a la vez el ejercicio y el sufijo de los documentos del grupo (no los enlaces).
+      const propios = lista.filter((a) => !a.es_enlace);
+      return !soloLectura && propios.length > 0 ? (
+        <BotonFila icono={<Pencil size={13} />} titulo={t('lote_editar', 'Cambiar ejercicio y sufijo de todos')}
+          onClick={() => { setError(''); setLote({ titulo: `${rutaTipo(g)} › ${titulo}`, archivos: propios, ejercicio: anyoG === 'sin' ? '' : anyoG, sufijo: sufijoG || '' }); }} />
+      ) : null;
+    };
+
+    // Suministros (17/12/2026, petición del usuario): año → tipo (LUZ, AGUA, GAS, FIBRA, MOVIL), cada uno con su
+    // total. El tipo sale del nombre del archivo («LUZ ENDESA 2025.04», lo pone el lector al guardar los datos);
+    // si el nombre no lo dice, el sufijo que tenga el documento; si tampoco, el documento va suelto en el año.
+    if (porAnyo && g.codigo === 'BOLETINES') {
+      const TIPOS = ['LUZ', 'AGUA', 'GAS', 'FIBRA', 'MOVIL'];
+      const tipoDe = (a) => {
+        const m = String(a.nombre_original || '').toUpperCase().match(/^(LUZ|AGUA|GAS|FIBRA|MOVIL)\b/);
+        return m ? m[1] : sufijoDe(a);
+      };
+      const porAnyoT = new Map();
+      for (const a of g.archivos) {
+        const y = anyoDe(a);
+        if (!porAnyoT.has(y)) porAnyoT.set(y, []);
+        porAnyoT.get(y).push(a);
+      }
+      const anyosT = [...porAnyoT.keys()].sort((a, b) => (a === 'sin') - (b === 'sin') || Number(b) - Number(a));
+      return anyosT.flatMap((y) => {
+        const lista = porAnyoT.get(y);
+        const abierto = anyoAbierto(pre + g.codigo, y);
+        const titulo = y === 'sin' ? t('sin_anyo', 'Sin año') : y;
+        const tipos = new Map(); const sueltosY = [];
+        for (const a of lista) { const k = tipoDe(a); if (!k) sueltosY.push(a); else { if (!tipos.has(k)) tipos.set(k, []); tipos.get(k).push(a); } }
+        const orden = [...tipos.keys()].sort((a, b) => ((TIPOS.indexOf(a) + 1) || 99) - ((TIPOS.indexOf(b) + 1) || 99) || a.localeCompare(b));
+        return [
+          filaGrupo({ clave: `anyo-${pre}${y}`, titulo, lista, abierto, onPlegar: () => plegarAnyo(pre + g.codigo, y), lapiz: lapizDe(titulo, lista, y, '') }),
+          ...(abierto ? [
+            ...ordenarFacturas(sueltosY).map((x, i) => filaArchivo(x, i, 1)),
+            ...orden.flatMap((k) => {
+              const clave = `${y}|T:${k}`;
+              const abiertoT = anyoAbierto(pre + g.codigo, clave);
+              return [
+                filaGrupo({ clave: `tipo-${pre}${clave}`, titulo: k, lista: tipos.get(k), abierto: abiertoT, onPlegar: () => plegarAnyo(pre + g.codigo, clave), nivel: 1 }),
+                ...(abiertoT ? ordenarFacturas(tipos.get(k)).map((x, i) => filaArchivo(x, i, 2)) : []),
+              ];
+            }),
+          ] : []),
+        ];
+      });
+    }
+
     return [...sueltos.map(filaArchivo), ...anyos.flatMap((y) => {
       const abierto = anyoAbierto(pre + g.codigo, y);
       const [anyoG, sufijoG] = y.split('|');
       const titulo = `${anyoG === 'sin' ? t('sin_anyo', 'Sin año') : anyoG}${sufijoG ? `-${sufijoG}` : ''}`;
-      // Lápiz (02/11/2026): cambiar a la vez el ejercicio y el sufijo de los documentos del grupo (no los enlaces).
-      const propios = grupos.get(y).filter((a) => !a.es_enlace);
       return [
-        <li key={`anyo-${pre}${y}`} className="flex items-center border-b border-border bg-surface2 text-on-surface1">
-          <button type="button" onClick={() => plegarAnyo(pre + g.codigo, y)} aria-expanded={abierto}
-            className="flex items-center gap-2 px-4 py-1.5 text-left text-[11px] font-black uppercase tracking-widest transition-colors hover:bg-surface-hover hover:text-on-surface-hover">
-            <ChevronRight size={16} className={`transition-transform ${abierto ? 'rotate-90' : ''}`} />
-            {titulo} ({grupos.get(y).length})
-          </button>
-          {!soloLectura && propios.length > 0 && (
-            <BotonFila icono={<Pencil size={13} />} titulo={t('lote_editar', 'Cambiar ejercicio y sufijo de todos')}
-              onClick={() => { setError(''); setLote({ titulo: `${rutaTipo(g)} › ${titulo}`, archivos: propios, ejercicio: anyoG === 'sin' ? '' : anyoG, sufijo: sufijoG || '' }); }} />
-          )}
-        </li>,
-        ...(abierto ? grupos.get(y).map(filaArchivo) : []),
+        filaGrupo({ clave: `anyo-${pre}${y}`, titulo, lista: grupos.get(y), abierto, onPlegar: () => plegarAnyo(pre + g.codigo, y), lapiz: lapizDe(titulo, grupos.get(y), anyoG, sufijoG) }),
+        ...(abierto ? ordenarFacturas(grupos.get(y)).map(filaArchivo) : []),
       ];
     })];
   };
@@ -1157,6 +1318,11 @@ export default function DocumentosObjeto({ tabla, id, soloLectura = false, onDoc
               </button>
             )}
             <span>{nombreCat(g)} ({total})</span>
+            {/* Casilla IRPF de la carpeta de facturas (10/12/2026, petición del usuario): a dónde va su importe en la declaración. */}
+            {(() => {
+              const destino = destinoIrpf(datos.categorias.find((c) => c.codigo === g.codigo), t);
+              return destino ? <span className="ml-auto select-text normal-case tracking-normal text-xs font-bold">{t('casilla_irpf', 'Casilla IRPF')}: {destino}</span> : null;
+            })()}
           </h3>
           {g.archivos.length > 0 && !plegados.has(pre + g.codigo) && <ul>
             {porAnyos(g, pre)}
@@ -1169,8 +1335,57 @@ export default function DocumentosObjeto({ tabla, id, soloLectura = false, onDoc
   return (
     <div className="space-y-4">
       {visor && <VisorOffice archivo={visor} t={t} onCerrar={() => setVisor(null)} onDescargar={() => descargar(visor)} />}
+      {verCasillas && datos && (
+        <VentanaModal ancho="max-w-4xl" titulo={t('casillas_titulo', 'Casillas IRPF de las facturas')} onCerrar={() => setVerCasillas(false)}>
+          <div className="mt-4 space-y-5 text-sm select-text">
+            <p className="text-xs font-bold">{t('casillas_solo_ver', 'Solo consulta: la casilla se cambia en la etiqueta de la carpeta o en «Editar» de cada factura.')}</p>
+            <section className="space-y-2">
+              <h4 className="text-xs font-black uppercase tracking-widest">{t('casillas_por_carpeta', 'Por carpeta')}</h4>
+              <table className="w-full text-left text-sm">
+                <thead><tr className="text-[11px] font-black uppercase tracking-widest"><th className="py-1 pr-3">{t('col_carpeta', 'Carpeta')}</th><th className="py-1">{t('casilla_irpf', 'Casilla IRPF')}</th></tr></thead>
+                <tbody>
+                  {datos.categorias.filter((c) => c.en_facturas).map((c) => (
+                    <tr key={c.id} className="border-t border-border">
+                      <td className="py-1 pr-3 font-bold" style={{ paddingLeft: `${(c.nivel || 0) * 12}px` }}>{nombreCat(c)}</td>
+                      <td className="py-1">{destinoIrpf(c, t) || '—'}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </section>
+            <section className="space-y-2">
+              <h4 className="text-xs font-black uppercase tracking-widest">{t('casillas_excepciones', 'Facturas con casilla propia')}</h4>
+              {(() => {
+                const propias = (datos.archivos || []).filter((a) => a.factura_casilla_irpf && !a.es_enlace);
+                if (!propias.length) return <p>{t('casillas_sin_excepciones', 'Ninguna factura tiene casilla propia: todas van a la de su carpeta.')}</p>;
+                return (
+                  <table className="w-full text-left text-sm">
+                    <thead><tr className="text-[11px] font-black uppercase tracking-widest">
+                      <th className="py-1 pr-3">{t('col_factura', 'Factura')}</th><th className="py-1 pr-3">{t('col_carpeta', 'Carpeta')}</th>
+                      <th className="py-1 pr-3">{t('col_casilla_carpeta', 'Casilla de la carpeta')}</th><th className="py-1">{t('col_casilla_propia', 'Casilla propia')}</th>
+                    </tr></thead>
+                    <tbody>
+                      {propias.map((a) => (
+                        <tr key={a.id} className="border-t border-border">
+                          <td className="py-1 pr-3">
+                            <button type="button" className="text-left font-bold underline" onClick={() => { setVerCasillas(false); setVisorFactura(a); }}>{a.nombre_original}</button>
+                          </td>
+                          <td className="py-1 pr-3">{a.categoria_nombre}</td>
+                          <td className="py-1 pr-3">{destinoIrpf(datos.categorias.find((c) => Number(c.id) === Number(a.categoria_id)), t) || '—'}</td>
+                          <td className="py-1 font-black">{nombreCasillaIrpf(a.factura_casilla_irpf, t)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                );
+              })()}
+            </section>
+          </div>
+        </VentanaModal>
+      )}
       {visorFactura && (
         <VisorFactura archivo={visorFactura} propiedadId={id} nombreHacienda={nombreHacienda} tiposHacienda={TIPOS_HACIENDA} soloLectura={soloLectura}
+          casillaCarpeta={destinoIrpf(datos?.categorias?.find((c) => Number(c.id) === Number(visorFactura.categoria_id)), t)}
           onCerrar={() => { setVisorFactura(null); cargar(); }} onGuardado={() => {}} onDescargar={(a) => descargar(a)}
           onDatos={onLeer && !soloLectura ? (a) => { setVisorFactura(null); onLeer(a); } : null} />
       )}
@@ -1201,6 +1416,16 @@ export default function DocumentosObjeto({ tabla, id, soloLectura = false, onDoc
                   </button>
                 </Tooltip>
               </div>
+            )}
+            {/* Botón «C» (11/12/2026, petición del usuario): a qué casilla IRPF va cada carpeta de facturas y qué
+                facturas tienen casilla propia. Solo consulta. */}
+            {tipoHacienda && tabla === 'im_property' && (
+              <Tooltip texto={t('casillas_boton', 'Ver a qué casilla IRPF va cada carpeta y las facturas con casilla propia')}>
+                <Button variant="secondary" isIconOnly rounded="full" onClick={() => setVerCasillas(true)}
+                  aria-label={t('casillas_boton', 'Ver a qué casilla IRPF va cada carpeta y las facturas con casilla propia')} className="h-[45px] w-[45px] shrink-0 text-lg font-black">
+                  C
+                </Button>
+              </Tooltip>
             )}
             <Tooltip texto={t('recargar', 'Recargar la lista')}>
               <Button variant="secondary" isIconOnly rounded="full" onClick={recargar} disabled={recargando}
@@ -1293,15 +1518,19 @@ export default function DocumentosObjeto({ tabla, id, soloLectura = false, onDoc
               textoSecundario={t('o_elige', 'o pulsa para elegirlos del ordenador')}
               textoQuitar={t('quitar_fichero', 'Quitar')}
               textoRepetidos={t('descartados_repetidos', 'Documentos descartados por repetidos:')}
+              comprobarSubidos
+              textoYaSubidos={t('ya_subidos', 'Ya están subidos y no se cargarán:')}
+              textoComprobando={t('comprobando_subidos', 'Comprobando si ya están subidos…')}
               textoNoLeidos={t('no_leidos', 'No se han podido leer:')}
               textoNadaLeido={t('nada_leido', 'No se ha podido leer nada de lo soltado. Vuelve a soltarlo dentro del recuadro o pulsa para elegirlo del ordenador.')}
               textoCuenta={(n) => (n === 1 ? t('archivos_a_cargar_1', '1 archivo a cargar') : t('archivos_a_cargar', '{n} archivos a cargar').replace('{n}', n))}
             />
           </Campo>
+          {esVideoSubida(subida) && listaAutorizaciones(subida.autorizaciones || [], (lista) => setSubida((s) => ({ ...s, autorizaciones: lista })))}
           {/* Botones encima de los datos (04/11/2026, petición del usuario): se ven sin bajar. */}
           <div className="flex justify-end gap-2">
             <Button type="button" variant="secondary" onClick={() => setSubida(null)} disabled={ocupado}>{t('cancelar', 'Cancelar')}</Button>
-            <Button type="submit" loading={ocupado} disabled={!subida.ficheros.length || leyendo(subida) || certPendiente(subida)}>{t('subir_boton', 'Subir')}</Button>
+            <Button type="submit" loading={ocupado} disabled={!subida.ficheros.length || leyendo(subida) || certPendiente(subida) || (esVideoSubida(subida) && !(subida.autorizaciones || []).length)}>{t('subir_boton', 'Subir')}</Button>
           </div>
           <div className="grid gap-3 sm:grid-cols-3">
 
@@ -1367,14 +1596,12 @@ export default function DocumentosObjeto({ tabla, id, soloLectura = false, onDoc
                         <Extension nombre={fich.name} />
                       </div>
                     </Campo>
+                    {/* El tipo para Hacienda lo define la carpeta (09/12/2026, petición del usuario): se muestra, no se elige. */}
                     {tipoHacienda && (() => {
                       const v = haciendaDeDetalle(det, subida);
                       return (
-                        <Campo etiqueta={`${t('tipo_hacienda', 'Tipo para Hacienda')} *`}>
-                          <select required value={v} onChange={(e) => cambiar({ tipo_hacienda: e.target.value, haciendaManual: true })} className={CLASE_INPUT}>
-                            <option value="">{t('hacienda_elige', '— Elige —')}</option>
-                            {TIPOS_HACIENDA.map(([k]) => <option key={k} value={k}>{nombreHacienda(k)}</option>)}
-                          </select>
+                        <Campo etiqueta={t('tipo_hacienda', 'Tipo para Hacienda')}>
+                          <p className="select-text font-bold">{v ? nombreHacienda(v) : t('hacienda_por_carpeta', 'Lo define la carpeta: elige una carpeta con tipo.')}</p>
                           {v && <span className="mt-1 block text-xs font-bold">{ayudaHacienda(v)}</span>}
                         </Campo>
                       );
@@ -1555,14 +1782,24 @@ export default function DocumentosObjeto({ tabla, id, soloLectura = false, onDoc
               </select>
             </Campo>
           )}
-          {/* El tipo (etiqueta) es el primer campo (04/10/2026). */}
+          {/* El tipo (etiqueta) es el primer campo (04/10/2026). Al cambiarlo, la casilla IRPF vuelve a la de la carpeta
+              nueva (14/12/2026, petición del usuario): antes se quedaba la propia del tipo anterior. */}
           <Campo etiqueta={t('categoria', 'Tipo de documento')}>
-            <SelectLista value={edicion.campos.categoria_id} ariaLabel={t('categoria', 'Tipo de documento')} onChange={(v) => setEdicion((s) => ({ ...s, campos: { ...s.campos, categoria_id: Number(v) } }))} className={CLASE_INPUT}
+            <SelectLista value={edicion.campos.categoria_id} ariaLabel={t('categoria', 'Tipo de documento')} onChange={(v) => setEdicion((s) => ({ ...s, campos: { ...s.campos, categoria_id: Number(v), ...(Number(v) !== Number(s.campos.categoria_id) ? { casilla_irpf: '' } : {}) } }))} className={CLASE_INPUT}
               opciones={[
                 ...(!datos.categorias.some((c) => c.id === Number(edicion.campos.categoria_id)) ? [{ value: edicion.campos.categoria_id, label: edicion.archivo.categoria_nombre }] : []),
                 ...datos.categorias.map((c) => ({ value: c.id, label: `${sangria(c)}${nombreCat(c)}`, resumen: rutaTipo(c) })),
               ]} />
           </Campo>
+          {/* Casilla IRPF (11/12/2026, petición del usuario): debajo del tipo, en las facturas de gasto corriente. Por
+              defecto la de su carpeta (más suave); si se elige una, manda sobre la de la carpeta. */}
+          {tipoHacienda && (haciendaDe(edicion.campos.categoria_id) || edicion.campos.tipo_hacienda) === 'GASTO_CORRIENTE' && (
+            <Campo etiqueta={t('casilla_irpf', 'Casilla IRPF')}>
+              <CampoCasillaIrpf valor={edicion.campos.casilla_irpf || ''} t={t}
+                carpeta={destinoIrpf(datos.categorias.find((c) => Number(c.id) === Number(edicion.campos.categoria_id)), t)}
+                onCambiar={(v) => setEdicion((s) => ({ ...s, campos: { ...s.campos, casilla_irpf: v } }))} />
+            </Campo>
+          )}
           <Campo etiqueta={t('nombre_archivo', 'Nombre del archivo')}>
             <div className="flex gap-2">
               <input value={edicion.campos.nombre} maxLength={190} onChange={(e) => setEdicion((s) => ({ ...s, campos: { ...s.campos, nombre: e.target.value } }))} className={CLASE_INPUT} />
@@ -1584,15 +1821,16 @@ export default function DocumentosObjeto({ tabla, id, soloLectura = false, onDoc
               })()}
             </div>
           </Campo>
-          {tipoHacienda && (
-            <Campo etiqueta={`${t('tipo_hacienda', 'Tipo para Hacienda')} *`}>
-              <select required value={edicion.campos.tipo_hacienda || ''} onChange={(e) => setEdicion((s) => ({ ...s, campos: { ...s.campos, tipo_hacienda: e.target.value } }))} className={CLASE_INPUT}>
-                <option value="">{t('hacienda_elige', '— Elige —')}</option>
-                {TIPOS_HACIENDA.map(([k]) => <option key={k} value={k}>{nombreHacienda(k)}</option>)}
-              </select>
-              {edicion.campos.tipo_hacienda && <span className="mt-1 block text-xs font-bold">{ayudaHacienda(edicion.campos.tipo_hacienda)}</span>}
-            </Campo>
-          )}
+          {/* El tipo para Hacienda lo define la carpeta elegida (09/12/2026): se muestra, no se edita. */}
+          {tipoHacienda && (() => {
+            const v = haciendaDe(edicion.campos.categoria_id) || edicion.campos.tipo_hacienda || '';
+            return (
+              <Campo etiqueta={t('tipo_hacienda', 'Tipo para Hacienda')}>
+                <p className="select-text font-bold">{v ? nombreHacienda(v) : t('hacienda_por_carpeta', 'Lo define la carpeta: elige una carpeta con tipo.')}</p>
+                {v && <span className="mt-1 block text-xs font-bold">{ayudaHacienda(v)}</span>}
+              </Campo>
+            );
+          })()}
           {Number(edicion.archivo.cifrado) === 1 && /\.(p12|pfx)$/i.test(edicion.archivo.nombre_original || '') && (
             <Campo etiqueta={t('nueva_contrasena', 'Nueva contraseña del certificado (vacío = no cambia)')}>
               <CampoContrasena valor={edicion.campos.contrasena || ''} onCambio={(v) => setEdicion((s) => ({ ...s, campos: { ...s.campos, contrasena: v } }))}
@@ -1606,6 +1844,7 @@ export default function DocumentosObjeto({ tabla, id, soloLectura = false, onDoc
             <Campo etiqueta={t('fecha_caducidad', 'Caduca el')}><CampoFecha value={edicion.campos.fecha_caducidad} onChange={(e) => setEdicion((s) => ({ ...s, campos: { ...s.campos, fecha_caducidad: e.target.value } }))} className={CLASE_INPUT} /></Campo>
             <div className="sm:col-span-2"><Campo etiqueta={t('descripcion', 'Descripción')}><input maxLength={500} value={edicion.campos.descripcion} onChange={(e) => setEdicion((s) => ({ ...s, campos: { ...s.campos, descripcion: e.target.value } }))} className={CLASE_INPUT} /></Campo></div>
           </div>
+          {esVideoCat(edicion.campos.categoria_id) && listaAutorizaciones(edicion.campos.autorizaciones || [], (lista) => setEdicion((s) => ({ ...s, campos: { ...s.campos, autorizaciones: lista } })))}
           <Casilla etiqueta={t('confidencial', 'Confidencial (solo lo ven quienes gestionan)')} checked={edicion.campos.confidencial} onChange={(v) => setEdicion((s) => ({ ...s, campos: { ...s.campos, confidencial: v } }))} />
           <div className="flex justify-end gap-2">
             <Button type="button" variant="secondary" onClick={() => setEdicion(null)}>{t('cancelar', 'Cancelar')}</Button>

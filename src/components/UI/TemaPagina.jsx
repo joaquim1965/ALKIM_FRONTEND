@@ -172,7 +172,7 @@ export const TablaTema = ({ columnas, children, className = '' }) => (
 );
 
 /** Clase de una fila según su posición (cebra) y si está seleccionada. */
-export const claseFila = (i, { seleccionada = false, clic = false } = {}) => `border-b border-border transition-colors duration-100 last:border-0
+export const claseFila = (i, { seleccionada = false, clic = false } = {}) => `fila-tema border-b border-border transition-colors duration-100 last:border-0
   hover:bg-table-row-hover hover:text-on-table-row-hover ${clic ? 'cursor-pointer' : ''}
   ${seleccionada ? 'bg-table-row-selected text-on-table-row-selected'
     : (i % 2 === 1 ? 'bg-table-row-striped text-on-table-row-striped' : 'bg-table-row text-on-table-row')}`;

@@ -46,7 +46,7 @@ export default function HaciendaPestana({ propiedadId, propiedadNombre = '', pue
   useEffect(() => { cargar(); }, [cargar, version]);
 
   const nombreHacienda = (v) => td(`hacienda_${v}`, (TIPOS_HACIENDA.find(([k]) => k === v) || [null, v])[1]);
-  const abrir = (f) => setVisor({ id: f.archivo_id, nombre_original: f.nombre_original, extension: f.extension, tipo_mime: f.tipo_mime, tipo_hacienda: f.tipo_hacienda });
+  const abrir = (f) => setVisor({ id: f.archivo_id, nombre_original: f.nombre_original, extension: f.extension, tipo_mime: f.tipo_mime, tipo_hacienda: f.tipo_hacienda, categoria_codigo: f.categoria_codigo, categoria_id: f.categoria_id, factura_casilla_irpf: f.casilla_irpf || '' });
   const descargar = async (a) => {
     try {
       const { data } = await pedir(`/files/${a.id}/descarga`);

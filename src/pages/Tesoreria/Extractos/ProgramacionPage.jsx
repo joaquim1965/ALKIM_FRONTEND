@@ -379,6 +379,8 @@ const ProgramacionPage = () => {
                         <Button
                           size="xs"
                           variant={row.programado ? 'ghost' : 'primary'}
+                          // «Quitar» con el color del texto de la fila (04/12/2026): en las filas claras se veía muy claro.
+                          className={row.programado ? 'borde-del-texto' : ''}
                           disabled={Boolean(saving[row.crid]) || !row.activo || (sinCredencial && !row.programado)}
                           title={sinCredencial && !row.programado
                             ? t('credential_required')
@@ -452,7 +454,7 @@ const ProgramacionPage = () => {
                           : <span className="text-xs font-bold uppercase tracking-widest">{t('never')}</span>}
                       </div>
                       {row.ultimo_error_consecutivo > 0 && (
-                        <div className="mt-1 flex items-center gap-1 text-xs font-bold text-warning">
+                        <div className="mt-1 flex items-center gap-1 text-xs font-bold">
                           <AlertCircle size={13} /> {t('consecutive_failures').replace('{n}', row.ultimo_error_consecutivo)}
                         </div>
                       )}
@@ -488,7 +490,7 @@ const ProgramacionPage = () => {
         )}
       >
         <div className="flex gap-3 text-sm">
-          <FileWarning size={22} className="shrink-0 text-warning" aria-hidden="true" />
+          <FileWarning size={22} className="shrink-0" aria-hidden="true" />
           <div>
             <p className="mb-3 font-bold">
               {t('just_text', 'Además de los movimientos, se van a descargar justificantes de periodos ya cerrados. Normalmente necesitan que estés delante para atender el banco (verificación, pantallas…).')}

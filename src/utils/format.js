@@ -116,3 +116,54 @@ export const formatTamano = (bytes) => {
   if (n < 1073741824) return `${TAMANO_ES.format(n / 1048576)} MB`;
   return `${TAMANO_ES.format(n / 1073741824)} GB`;
 };
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Importes en CAMPOS DE ESCRITURA (09/12/2026, petición del usuario).
+//
+// Norma del proyecto: la base de datos y el servidor trabajan con PUNTO decimal
+// (DECIMAL de MySQL, Number de JS). El usuario ve y escribe SIEMPRE con COMA
+// decimal y PUNTO de millares: «1.234,56». Toda pantalla con un campo de importe
+// usa este par de funciones y nada más:
+//
+//   importeATexto(valor)   BBDD/servidor → campo       "1234.5" → "1.234,50"
+//   textoAImporte(texto)   campo → servidor            "1.234,56" | "1234,56" | "1234.56" → 1234.56
+//
+// Cómo usarlas en un formulario:
+//   - al cargar el registro: form.total = importeATexto(fila.total)
+//   - en el <input>: value={form.total} onChange={(e) => set(e.target.value)}
+//     onBlur={() => set(importeATexto(textoAImporte(form.total)))}   ← al salir, formato bonito
+//   - al guardar: total: textoAImporte(form.total)
+//   No se reformatea en cada tecla (el cursor saltaría): se acepta lo escrito y
+//   se ordena al salir del campo. Mientras se escribe valen coma o punto.
+// ─────────────────────────────────────────────────────────────────────────────
+
+/**
+ * Número (o texto con punto de la BBDD) → texto para un campo: «1.234,56».
+ * Vacío/null → ''. `decimales` = 2 por defecto (porcentajes: pasar los que toquen).
+ */
+export const importeATexto = (valor, decimales = 2) => {
+  if (valor === null || valor === undefined || valor === '') return '';
+  const numero = typeof valor === 'number' ? valor : textoAImporte(valor);
+  if (numero === null) return String(valor);
+  return new Intl.NumberFormat('es-ES', { minimumFractionDigits: decimales, maximumFractionDigits: decimales, useGrouping: 'always' }).format(numero);
+};
+
+/**
+ * Lo escrito en un campo → número para el servidor. Admite «1.234,56», «1234,56»,
+ * «1234.56», «1,234.56» (formato inglés) y «-12,5». Vacío → null; no numérico → null.
+ *
+ * Regla: la ÚLTIMA coma o punto es el decimal si va seguida de 1 o 2 cifras;
+ * todo lo demás son separadores de millares y se quitan.
+ */
+export const textoAImporte = (texto) => {
+  if (texto === null || texto === undefined) return null;
+  if (typeof texto === 'number') return Number.isFinite(texto) ? texto : null;
+  let s = String(texto).trim().replace(/[€%\s]/g, '');
+  if (!s) return null;
+  const ultimo = Math.max(s.lastIndexOf(','), s.lastIndexOf('.'));
+  if (ultimo >= 0 && /^\d{1,2}$/.test(s.slice(ultimo + 1))) {
+    s = `${s.slice(0, ultimo).replace(/[.,]/g, '')}.${s.slice(ultimo + 1)}`;
+  } else s = s.replace(/[.,]/g, '');
+  const n = Number(s);
+  return Number.isFinite(n) ? n : null;
+};

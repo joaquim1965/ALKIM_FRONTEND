@@ -39,7 +39,7 @@ const pedir = async (ruta, opciones = {}) => {
 const Estado = ({ estado }) => {
     const { t } = useTmTr('Tareas');
     if (!estado) return <span className="text-on-surface1">—</span>;
-    const cls = estado === 'ok' ? 'text-success' : estado === 'error' ? 'text-danger' : 'text-warning';
+    const cls = estado === 'ok' ? 'text-success' : estado === 'error' ? 'text-danger' : '';
     const txt = estado === 'ok' ? t('estado_ok', 'Correcta') : estado === 'error' ? t('estado_error', 'Error') : t('estado_en_curso', 'En curso');
     return <span className={`font-semibold ${cls}`}>{txt}</span>;
 };
@@ -272,8 +272,8 @@ const TareasPage = () => {
             </div>
 
             {datos && !datos.programadorActivo && (
-                <p className="mb-3 p-3 rounded-md border border-warning text-warning">
-                    {t('programador_apagado', 'En este equipo el programador está apagado (solo funciona en el servidor). «Ejecutar ahora» sí funciona.')}
+                <p className="mb-3 p-3 rounded-md border border-warning">
+                    ⚠ {t('programador_apagado', 'En este equipo el programador está apagado (solo funciona en el servidor). «Ejecutar ahora» sí funciona.')}
                 </p>
             )}
             {error && <p className="mb-3 text-danger font-semibold">{error}</p>}
@@ -323,7 +323,7 @@ const TareasPage = () => {
                                 <tr key={tarea.id} className={`border-t border-border align-top ${i % 2 ? 'bg-table-row-striped text-on-table-row-striped' : 'bg-table-row text-on-table-row'} ${tarea.activo ? '' : 'opacity-60'}`}>
                                     <td className="p-2">
                                         <div className="font-semibold">{tarea.nombre}</div>
-                                        {!tarea.activo && <div className="text-warning text-xs">{t('desactivada', 'Desactivada')}</div>}
+                                        {!tarea.activo && <div className="text-xs">⚠ {t('desactivada', 'Desactivada')}</div>}
                                     </td>
                                     <td className="p-2">{tarea.horario}</td>
                                     <td className="p-2 whitespace-nowrap">{tarea.activo ? fecha(tarea.proxima_ejecucion) : ''}</td>

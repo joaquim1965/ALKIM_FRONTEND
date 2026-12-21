@@ -7,6 +7,7 @@
  */
 
 import React, { useState, useEffect, useRef } from 'react';
+import { useSearchParams } from 'react-router-dom';
 
 /**
  * @param {object} props
@@ -21,9 +22,15 @@ export const Tabs = ({
   orientation = 'horizontal',
   defaultTab,
   className = '',
-  onChange
+  onChange,
+  // urlParam (08/12/2026): la pestaña activa queda en la dirección (?urlParam=id) y F5 vuelve a ella.
+  urlParam = null,
 }) => {
-  const [activeTab, setActiveTab] = useState(defaultTab || tabs[0]?.id);
+  const [params, setParams] = useSearchParams();
+  const desdeUrl = urlParam ? params.get(urlParam) : null;
+  const [activeTab, setActiveTab] = useState((desdeUrl && tabs.some((x) => x.id === desdeUrl) ? desdeUrl : null) || defaultTab || tabs[0]?.id);
+  // Si la pestaña sale de la dirección, la pantalla que la controla también se entera.
+  useEffect(() => { if (urlParam && activeTab !== (defaultTab || tabs[0]?.id) && onChange) onChange(activeTab); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const [indicatorStyle, setIndicatorStyle] = useState({});
   const tabsRef = useRef([]);
   const containerRef = useRef(null);
@@ -57,6 +64,7 @@ export const Tabs = ({
 
   const handleTabClick = (tabId) => {
     setActiveTab(tabId);
+    if (urlParam) setParams((p) => { const n = new URLSearchParams(p); n.set(urlParam, tabId); return n; }, { replace: true });
     if (onChange) onChange(tabId);
   };
 

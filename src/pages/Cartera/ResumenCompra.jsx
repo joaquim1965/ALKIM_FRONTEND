@@ -13,7 +13,7 @@ import { AlertTriangle, ChevronRight } from 'lucide-react';
 import Button from '../../components/UI/Button';
 import { apiFetch, authHeaders } from '../../services/api';
 import { useTmTr } from '../../contexts/TmTrContext';
-import { formatImporte } from '../../utils/format';
+import { formatImporte, importeATexto, textoAImporte } from '../../utils/format';
 import { CLASE_INPUT, TablaTema, TD, SinDato } from '../../components/UI/TemaPagina';
 
 const euros = (v) => (v == null ? null : formatImporte(v, ''));
@@ -41,7 +41,7 @@ export default function ResumenCompra({ propiedadId, version = 0, puedeEscribir 
       const b = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error(b.message || `Error ${r.status}`);
       setD(b.data);
-      setPrecio(b.data.precio_compra == null ? '' : String(b.data.precio_compra));
+      setPrecio(importeATexto(b.data.precio_compra));   // con coma y punto de millares (09/12/2026)
     } catch (e) { setError(e.message); }
   }, [propiedadId, anyo]);
   useEffect(() => { cargar(); }, [cargar, version]);
@@ -52,7 +52,7 @@ export default function ResumenCompra({ propiedadId, version = 0, puedeEscribir 
     try {
       const r = await apiFetch(`/propiedades/${propiedadId}/precio-compra`, {
         method: 'PUT', headers: { ...authHeaders(), 'Content-Type': 'application/json' },
-        body: JSON.stringify({ precio_compra: precio === '' ? null : precio }),
+        body: JSON.stringify({ precio_compra: textoAImporte(precio) }),   // al servidor, número con punto
       });
       const b = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error(b.errors?.[0]?.message || b.message || `Error ${r.status}`);
@@ -89,7 +89,9 @@ export default function ResumenCompra({ propiedadId, version = 0, puedeEscribir 
     ['0125', t('pct', '% construcción / total'), 'pct_construccion', 'pct'],
     ['', t('amortizacion', 'Amortización del inmueble'), null, 'titulo'],
     ['', t('valor_construccion', 'Valor de la construcción (importe × % construcción)'), 'valor_construccion'],
-    ['', t('base', 'Base de amortización (+ mejoras)'), 'base_amortizacion', 'fuerte'],
+    ['', t('coste_construccion', 'Coste sin suelo + mejoras'), 'coste_construccion'],
+    // Base (01/12/2026): el mayor entre el coste sin suelo + mejoras y el valor catastral de la construcción.
+    ['', t('base_mayor', 'Base de amortización (el mayor: coste sin suelo + mejoras, o valor catastral de la construcción)'), 'base_amortizacion', 'fuerte'],
     ['0131', t('amortizacion_anual_p', 'Amortización anual ({p} %)').replace('{p}', String(T.pct_amortizacion ?? 3).replace('.', ',')), 'amortizacion_anual', 'fuerte'],
   ];
 
@@ -108,9 +110,9 @@ export default function ResumenCompra({ propiedadId, version = 0, puedeEscribir 
       <div className="flex flex-wrap items-end gap-3">
         <label className="flex flex-col gap-1 text-[11px] font-black uppercase tracking-widest">
           {t('precio_total', 'Precio pagado al vendedor (total, €)')}
-          <input inputMode="decimal" value={precio} onChange={(e) => setPrecio(e.target.value)} disabled={!puedeEscribir} className={`${CLASE_INPUT} w-48 font-mono`} />
+          <input inputMode="decimal" value={precio} onChange={(e) => setPrecio(e.target.value)} onBlur={() => { if (textoAImporte(precio) != null) setPrecio(importeATexto(textoAImporte(precio))); }} disabled={!puedeEscribir} className={`${CLASE_INPUT} w-48 font-mono`} />
         </label>
-        {puedeEscribir && <Button size="sm" loading={guardando} disabled={String(d.precio_compra ?? '') === precio} onClick={guardarPrecio}>{t('guardar', 'Guardar')}</Button>}
+        {puedeEscribir && <Button size="sm" loading={guardando} disabled={importeATexto(d.precio_compra) === precio} onClick={guardarPrecio}>{t('guardar', 'Guardar')}</Button>}
         {aviso && <span className="text-sm font-bold">{aviso}</span>}
         {error && <span className="text-sm font-bold">{error}</span>}
       </div>

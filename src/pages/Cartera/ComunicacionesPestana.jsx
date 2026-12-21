@@ -58,6 +58,7 @@ export function EtiquetaEstado({ estado, t }) {
 
 export default function ComunicacionesPestana({ propiedadId, propiedadNombre = '', espacios = [], contratos = [], puedeEscribir = false }) {
   const { t } = useTmTr('Comunicaciones');
+  const { t: td } = useTmTr('Documentos'); // aviso de ya subidos (30/11/2026)
   // Comunicaciones del piso entero: se rotulan con el código y nombre de la propiedad (27/10/2026), p. ej. «MR · MIQUEL ROMEU».
   const nombrePiso = propiedadNombre || t('piso_entero_corto', 'Piso entero');
   const [lista, setLista] = useState(null);
@@ -65,6 +66,10 @@ export default function ComunicacionesPestana({ propiedadId, propiedadNombre = '
   const [aviso, setAviso] = useState('');
   const [form, setForm] = useState(null);          // { id|null, ...campos, adjuntos (ya subidos) }
   const [nuevos, setNuevos] = useState([]);        // archivos elegidos para subir
+  // Nombre de cada adjunto (02/12/2026, petición del usuario), editable antes de subirlo; por archivo.
+  const [nombres, setNombres] = useState({});      // clave del archivo → nombre sin extensión
+  const claveArchivo = (f) => `${f.name}|${f.size}|${f.lastModified}`;
+  const nombreDe = (f) => nombres[claveArchivo(f)] ?? f.name.replace(/\.[^.]+$/, '');
   const [ocupado, setOcupado] = useState('');
   const [catAdjunto, setCatAdjunto] = useState(null);
   const [visor, setVisor] = useState(null);        // id de la comunicación abierta
@@ -141,6 +146,7 @@ export default function ComunicacionesPestana({ propiedadId, propiedadNombre = '
       fd.append('objeto_id', comId);
       fd.append('categoria_id', catAdjunto);
       fd.append('confidencial', '0');
+      if (nombreDe(nuevos[i]).trim()) fd.append('nombre', nombreDe(nuevos[i]).trim());
       if (fecha) fd.append('fecha_documento', fecha);
       if (ejercicio) fd.append('ejercicio', ejercicio);
       await pedir('/files', { method: 'POST', body: fd });
@@ -316,10 +322,25 @@ export default function ComunicacionesPestana({ propiedadId, propiedadNombre = '
           <div className="sm:col-span-full">
             <Campo etiqueta={t('anadir_adjuntos', 'Añadir fotos y documentos (máx. 1 GB cada uno)')}>
               <ZonaArchivos ficheros={nuevos} onCambio={setNuevos}
+                comprobarSubidos textoYaSubidos={td('ya_subidos', 'Ya están subidos y no se cargarán:')} textoComprobando={td('comprobando_subidos', 'Comprobando si ya están subidos…')}
                 textoPrincipal={t('arrastra', 'Arrastra aquí las fotos y documentos')}
                 textoSecundario={t('o_elige', 'o pulsa para elegirlos del ordenador')}
                 textoQuitar={t('quitar', 'Quitar')}
                 textoCuenta={(n) => (n === 1 ? t('a_cargar_1', '1 archivo a cargar') : t('a_cargar', '{n} archivos a cargar').replace('{n}', n))} />
+              {nuevos.length > 0 && (
+                <div className="mt-3 space-y-2">
+                  {nuevos.map((f) => (
+                    <Campo key={claveArchivo(f)} etiqueta={`${td('nombre_archivo', 'Nombre del archivo')} · ${f.name}`}>
+                      <div className="flex items-stretch gap-2">
+                        <input value={nombreDe(f)} maxLength={190} disabled={Boolean(ocupado)} className={`${CLASE_INPUT} min-w-0 flex-1 font-mono`}
+                          aria-label={`${td('nombre_archivo', 'Nombre del archivo')} ${f.name}`}
+                          onChange={(e) => setNombres((n) => ({ ...n, [claveArchivo(f)]: e.target.value }))} />
+                        {/\.([^.]+)$/.test(f.name) && <span className="flex items-center rounded-xl border border-border px-3 font-mono text-sm font-black">.{f.name.split('.').pop().toLowerCase()}</span>}
+                      </div>
+                    </Campo>
+                  ))}
+                </div>
+              )}
             </Campo>
           </div>
 

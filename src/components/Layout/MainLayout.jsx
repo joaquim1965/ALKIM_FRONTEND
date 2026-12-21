@@ -16,12 +16,16 @@ import {
     LayoutDashboard, Briefcase, FileText, Wallet, CalendarClock, 
     Settings2, History, Building2, Sparkles, FileSignature,
     Receipt, Landmark, PiggyBank, Calendar, Contact2, Key,
-    ReceiptEuro, HelpCircle, Cpu, Scale, FileCheck, Percent, SlidersHorizontal
+    ReceiptEuro, HelpCircle, Scale, FileCheck, Percent, SlidersHorizontal, FolderOpen,
+    PenLine, Calculator
 } from 'lucide-react';
 import { useStore } from '../../hooks/useStore';
 import { useTmTr } from '../../contexts/TmTrContext';
 import useMenuSpeech from '../../hooks/useMenuSpeech';
 import GlobalActionTooltip from '../UI/GlobalActionTooltip';
+import AvisoJunto from '../UI/AvisoJunto';
+import PopupDescargas from '../Descargas/PopupDescargas';
+import PopupVerificacion from '../Descargas/PopupVerificacion';
 
 export const MainLayout = ({ children }) => {
     const { isAuthenticated, can, user } = useStore();
@@ -44,17 +48,15 @@ export const MainLayout = ({ children }) => {
     const verIngresos = canSee('m_ingresos');
     const verGastos = canSee('m_gastos');
     const verBancos = canSee('ban_account');
-    const verConciliacion = canSee('ban_transaction');
+    const verConciliacion = canSee('ban_conciliation');
     const verExtractos = canSee('ban_crawler');
     const verHistorialExtractos = canSee('ban_crawler_log');
     const verParametrosFiscales = canSee('im_property');
     const verMovimientos = canSee('ban_transaction');
-    const verContactos = canSee('m_contact');
 
     // Visibilidad de grupos: ocultos si no queda ningún sub-ítem visible
     const verGrupoContabilidad = verIngresos || verGastos || verBancos;
-    const verGrupoProcesos = verConciliacion;
-    const verGrupoTesoreria = verExtractos || verHistorialExtractos || verMovimientos || verBancos;
+    const verGrupoTesoreria = verExtractos || verHistorialExtractos || verMovimientos || verBancos || verConciliacion;
     
     // Estado PERSISTENTE del sidebar
     const [sidebarOpen, setSidebarOpen] = useState(() => {
@@ -80,6 +82,11 @@ export const MainLayout = ({ children }) => {
     return (
         <div className="h-screen flex flex-col bg-background text-on-background overflow-hidden">
             <GlobalActionTooltip />
+            {/* Los avisos (window.alert) salen al lado de lo pulsado (17/12/2026). */}
+            <AvisoJunto />
+            {/* Descargas bancarias sin navegador visible: avance, 2FA con voz y cancelar (13/12/2026). */}
+            <PopupDescargas />
+            <PopupVerificacion />
             {/* Cabecera Superior Fija */}
             <Navbar />
 
@@ -105,9 +112,9 @@ export const MainLayout = ({ children }) => {
                             collapsed={!sidebarOpen}
                         >
                             <SidebarSubItem to="/gestion/empresas" icon={<Building2 size={13}/>} label="Entidades" />
-                            <SidebarSubItem to="/gestion/terceros/todos" icon={<Contact2 size={13}/>} label="Terceros" />
+                            <SidebarSubItem to="/gestion/terceros/todos" icon={<Contact2 size={13}/>} label="Contactos" />
                             <SidebarSubItem to="/gestion/calendario" icon={<Calendar size={13}/>} label="Calendario" />
-                            <SidebarSubItem to="/gestion/impuestos" icon={<ReceiptEuro size={13}/>} label="Impuestos (Saldo/Recibos)" />
+                            {/* «Impuestos (Saldo/Recibos)» quitado del menú el 13/12/2026 (petición del usuario): no llevaba a ninguna página. */}
                         </SidebarGroup>
 
                         {/* 3. Cartera */}
@@ -121,6 +128,7 @@ export const MainLayout = ({ children }) => {
                                 cuando existan sus pantallas. */}
                             <SidebarSubItem to="/cartera/propiedades" icon={<Building2 size={13}/>} label="Propiedades" />
                             <SidebarSubItem to="/cartera/contratos" icon={<FileSignature size={13}/>} label="Contratos" />
+                            {canSee('m_signature_request') && <SidebarSubItem to="/cartera/firmas" icon={<PenLine size={13}/>} label="Firmas" />}
                             <SidebarSubItem to="/cartera/recibos" icon={<Receipt size={13}/>} label="Recibos" />
                         </SidebarGroup>
 
@@ -147,34 +155,29 @@ export const MainLayout = ({ children }) => {
                                 {verBancos && <SidebarSubItem to="/tesoreria/bancos" icon={<Landmark size={13}/>} label="Bancos, cuentas y tarjetas" />}
                                 {verExtractos && <SidebarSubItem to="/tesoreria/extractos" icon={<Receipt size={13}/>} label="Extractos" />}
                                 {verMovimientos && <SidebarSubItem to="/tesoreria/movimientos" icon={<ReceiptEuro size={13}/>} label="Movimientos" />}
+                                {verConciliacion && <SidebarSubItem to="/tesoreria/conciliaciones" icon={<Scale size={13}/>} label="Conciliaciones" />}
                                 {verExtractos && <SidebarSubItem to="/tesoreria/extractos/programacion" icon={<CalendarClock size={13}/>} label="Descargas programadas" />}
                                 {verHistorialExtractos && <SidebarSubItem to="/tesoreria/extractos/logs" icon={<History size={13}/>} label="Historial de extractos" />}
+                                {verHistorialExtractos && <SidebarSubItem to="/tesoreria/extractos-fiscales" icon={<FileCheck size={13}/>} label="Extractos fiscales" />}
                             </SidebarGroup>
                         )}
 
                         {/* Fiscalidad: lo que se entrega a Hacienda (25/09/2026) */}
                         {(verHistorialExtractos || verParametrosFiscales) && (
                             <SidebarGroup
-                                icon={<Scale size={18} />}
+                                icon={<Calculator size={18} />}
                                 label="Fiscalidad"
                                 collapsed={!sidebarOpen}
                             >
+                                {/* Declaración IRPF (05/12/2026; antes «Documentos IRPF», renombrada el 06/12/2026) */}
+                                {verParametrosFiscales && <SidebarSubItem to="/fiscalidad/documentos-irpf" icon={<FolderOpen size={13}/>} label="Declaración IRPF" />}
                                 {verHistorialExtractos && <SidebarSubItem to="/fiscalidad/extractos" icon={<FileCheck size={13}/>} label="Extractos bancarios" />}
                                 {/* Parámetros fiscales (28/10/2026) */}
                                 {verParametrosFiscales && <SidebarSubItem to="/fiscalidad/parametros" icon={<Percent size={13}/>} label="Parámetros fiscales" />}
                             </SidebarGroup>
                         )}
 
-                        {/* 7. Procesos (filtrado por permisos) */}
-                        {verGrupoProcesos && (
-                            <SidebarGroup
-                                icon={<Cpu size={18} />}
-                                label="Procesos"
-                                collapsed={!sidebarOpen}
-                            >
-                                {verConciliacion && <SidebarSubItem to="/procesos/conciliacion" icon={<Landmark size={13}/>} label="Conciliación Bancaria" />}
-                            </SidebarGroup>
-                        )}
+                        {/* 7. Procesos: su única opción (Conciliación) pasó a Tesorería ▸ Conciliaciones el 13/12/2026. */}
 
                         {/* 8. Auxiliares (Contactos filtrado por permisos) */}
                         <SidebarGroup
@@ -184,7 +187,6 @@ export const MainLayout = ({ children }) => {
                         >
                             {/* Documentos: primera opción de Auxiliares (09/10/2026; antes en Cartera). */}
                             <SidebarSubItem to="/sistema/archivos" icon={<FileText size={13}/>} label="Documentos" />
-                            {verContactos && <SidebarSubItem to="/aux/contactos" icon={<Contact2 size={13}/>} label="Contactos" />}
                             <SidebarSubItem to="/aux/llaves" icon={<Key size={13}/>} label="Control de llaves" />
                             {verClavesIa && <SidebarSubItem to="/aux/ia" icon={<Sparkles size={13}/>} label="Claves de IA" />}
                             {verParametrosSistema && <SidebarSubItem to="/aux/parametros" icon={<SlidersHorizontal size={13}/>} label="Parámetros del sistema" />}

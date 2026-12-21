@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Plus, Trash2, ChevronUp, ChevronDown } from 'lucide-react';
+import { Plus, Trash2, ChevronUp, ChevronDown, Pencil, Check, X } from 'lucide-react';
 
 /**
  * Grupos: crear, ordenar y repartir las cuentas (26/08/2026).
@@ -22,6 +22,9 @@ export const SIN_GRUPO = 'SIN GRUPO';
 
 export default function EditorGrupos({ config, cuentas, t, onGuardar, guardando }) {
   const [nombre, setNombre] = useState('');
+  // Cambiar el nombre de un grupo con el lápiz (13/12/2026, petición del usuario).
+  const [editando, setEditando] = useState(null);   // nombre del grupo que se está renombrando
+  const [nombreNuevo, setNombreNuevo] = useState('');
   const grupos = config?.grupos || [];
 
   /** El grupo donde está escrita una cuenta. Si no está en ninguno, «VACÍO». */
@@ -39,6 +42,21 @@ export default function EditorGrupos({ config, cuentas, t, onGuardar, guardando 
     if (repetido || [VACIO, SIN_GRUPO].includes(limpio.toUpperCase())) return;
     guardar([...grupos, { nombre: limpio, cuentas: [] }]);
     setNombre('');
+  };
+
+  /** Mismo nombre que otro grupo, vacío o «SIN GRUPO»: no vale. */
+  const nombreValido = (limpio, actual) => Boolean(limpio)
+    && ![VACIO, SIN_GRUPO].includes(limpio.toUpperCase())
+    && !grupos.some((g) => g.nombre !== actual && g.nombre.toLowerCase() === limpio.toLowerCase());
+
+  const empezarRenombrar = (nombreGrupo) => { setEditando(nombreGrupo); setNombreNuevo(nombreGrupo); };
+  const cancelarRenombrar = () => { setEditando(null); setNombreNuevo(''); };
+  // Las cuentas se quedan en el grupo: solo cambia el nombre.
+  const renombrar = () => {
+    const limpio = nombreNuevo.trim();
+    if (!editando || !nombreValido(limpio, editando)) return;
+    if (limpio !== editando) guardar(grupos.map((g) => (g.nombre === editando ? { ...g, nombre: limpio } : g)));
+    cancelarRenombrar();
   };
 
   // Al borrar un grupo sus cuentas no se pierden: se quedan en «VACÍO», o sea,
@@ -112,7 +130,7 @@ export default function EditorGrupos({ config, cuentas, t, onGuardar, guardando 
               value={grupoDe(cuenta.clave)} disabled={guardando}
               onChange={(e) => mover(cuenta.clave, e.target.value)}
               aria-label={`${t('grupo_de')} ${cuenta.clave}`}
-              className="w-[112px] shrink-0 cursor-pointer rounded-lg border-2 border-border bg-surface2 px-1 py-1 text-xs font-bold text-on-surface2 outline-none focus:border-primary"
+              className="w-auto max-w-[14rem] shrink-0 cursor-pointer rounded-lg border-2 border-border bg-surface2 px-1 py-1 text-xs font-bold text-on-surface2 outline-none focus:border-primary"
             >
               <option value={VACIO}>{SIN_GRUPO}</option>
               {grupos.map((g) => <option key={g.nombre} value={g.nombre}>{g.nombre}</option>)}
@@ -164,12 +182,58 @@ export default function EditorGrupos({ config, cuentas, t, onGuardar, guardando 
             aria-label={`${t('grupo_orden')}: ${grupo.nombre}`} title={t('grupo_orden')}
             className="w-11 shrink-0 rounded-lg border-2 border-border bg-surface2 px-1 py-1 text-center font-mono text-sm font-black text-on-surface2 outline-none focus:border-primary"
           />
-          <span className="min-w-0 flex-1 truncate text-xs font-black uppercase tracking-widest text-success-border">
-            {grupo.nombre}
+          {/* ▲ ▼ también en los grupos (13/12/2026): ordenar sin teclear el número. */}
+          <span className="flex shrink-0 items-center">
+            <button
+              type="button" disabled={guardando || i === 0}
+              onClick={() => ordenar(grupo.nombre, i)}
+              aria-label={`${t('subir', 'Subir')} ${grupo.nombre}`} title={t('subir', 'Subir')}
+              className="grid h-6 w-5 place-items-center rounded hover:bg-surface2 hover:text-on-surface2 disabled:opacity-25"
+            ><ChevronUp size={14} /></button>
+            <button
+              type="button" disabled={guardando || i === grupos.length - 1}
+              onClick={() => ordenar(grupo.nombre, i + 2)}
+              aria-label={`${t('bajar', 'Bajar')} ${grupo.nombre}`} title={t('bajar', 'Bajar')}
+              className="grid h-6 w-5 place-items-center rounded hover:bg-surface2 hover:text-on-surface2 disabled:opacity-25"
+            ><ChevronDown size={14} /></button>
           </span>
+          {editando === grupo.nombre ? (
+            <span className="flex min-w-0 flex-1 items-center gap-1">
+              <input
+                autoFocus value={nombreNuevo} onChange={(e) => setNombreNuevo(e.target.value)}
+                onKeyDown={(e) => { if (e.key === 'Enter') renombrar(); if (e.key === 'Escape') cancelarRenombrar(); }}
+                aria-label={`${t('grupo_renombrar', 'Cambiar el nombre')}: ${grupo.nombre}`}
+                className="min-w-0 flex-1 rounded-lg border-2 border-border bg-surface2 px-2 py-1 text-xs font-black uppercase text-on-surface2 outline-none focus:border-primary"
+              />
+              <button
+                type="button" onClick={renombrar} disabled={guardando || !nombreValido(nombreNuevo.trim(), grupo.nombre)}
+                title={t('grupo_nombre_guardar', 'Guardar el nombre')} aria-label={t('grupo_nombre_guardar', 'Guardar el nombre')}
+                className="grid h-7 w-7 shrink-0 place-items-center rounded-lg border-2 border-success-border bg-success text-on-success disabled:opacity-40"
+              ><Check size={13} /></button>
+              <button
+                type="button" onClick={cancelarRenombrar}
+                title={t('grupo_nombre_cancelar', 'Cancelar')} aria-label={t('grupo_nombre_cancelar', 'Cancelar')}
+                className="grid h-7 w-7 shrink-0 place-items-center rounded-lg border-2 border-border bg-surface2 text-on-surface2"
+              ><X size={13} /></button>
+            </span>
+          ) : (
+            <span className="min-w-0 flex-1 select-text truncate text-xs font-black uppercase tracking-widest text-success-border">
+              {grupo.nombre}
+            </span>
+          )}
           <span className="text-[10px] font-bold text-on-surface2">
             {activas.filter((c) => grupoDe(c.clave) === grupo.nombre).length}
           </span>
+          {/* Lápiz: cambiar el nombre del grupo (13/12/2026). */}
+          {editando !== grupo.nombre && (
+            <button
+              type="button" onClick={() => empezarRenombrar(grupo.nombre)} disabled={guardando}
+              title={t('grupo_renombrar', 'Cambiar el nombre')} aria-label={`${t('grupo_renombrar', 'Cambiar el nombre')}: ${grupo.nombre}`}
+              className="grid h-7 w-7 shrink-0 place-items-center rounded-lg border-2 border-border bg-surface2 text-on-surface2 transition-colors hover:border-primary"
+            >
+              <Pencil size={13} />
+            </button>
+          )}
           {/* Papelera: gris hasta que se pasa por encima, y entonces roja. El
               rojo avisa de que eso borra; no es un adorno. */}
           <button

@@ -11,7 +11,12 @@
  * forma de pago, fianza, actualización y vivienda habitual. El espacio propuesto es el
  * elegido al subir el documento.
  *
- * API: POST /propiedades/:id/contratos/leer · POST /propiedades/:id/contratos/inquilinos
+ * 04/12/2026 (petición del usuario): al aplicar, inquilinos y contrato se guardan en UNA
+ * operación (POST /propiedades/:id/contratos/aplicar-lectura): si algo falla, no se guarda nada.
+ * Antes de sustituir los inquilinos de un contrato que ya existe, se avisa de quiénes salen y se
+ * pide confirmar. Ningún contrato sin titular.
+ *
+ * API: POST /propiedades/:id/contratos/leer · POST /propiedades/:id/contratos/aplicar-lectura
  *      GET/POST/PUT /propiedades/:id/contratos[/:contrato]
  *      GET /recibos/catalogos
  */
@@ -86,6 +91,8 @@ export default function LecturaContrato({ propiedadId, archivo, posicion, espaci
   // Doble clic en un inquilino (24/11/2026): ventana con un campo por fila, con su etiqueta, para verlos y editarlos bien.
   const [editando, setEditando] = useState(null);   // índice del inquilino
   const [borrador, setBorrador] = useState({});
+  // Aviso antes de sustituir inquilinos de un contrato que ya existe (04/12/2026): nombres que salen.
+  const [confirmarSalen, setConfirmarSalen] = useState(null);
 
   const alquilables = useMemo(() => espacios.filter((e) => !Number(e.es_comun) && Number(e.activo ?? 1)), [espacios]);
   const contrato = contratos.find((c) => String(c.id) === String(contratoId)) || null;
@@ -171,6 +178,7 @@ export default function LecturaContrato({ propiedadId, archivo, posicion, espaci
 
   const cambiarContrato = (id) => {
     setContratoId(id);
+    setConfirmarSalen(null);
     const c = contratos.find((x) => String(x.id) === String(id));
     if (c) setEspacioId(c.espacios.length === 1 ? String(c.espacios[0].espacio_id) : (c.espacios.length ? '' : 'entera'));
     setEleccion(eleccionInicial(CAMPOS, leidos, actualesDe(c)));
@@ -211,52 +219,50 @@ export default function LecturaContrato({ propiedadId, archivo, posicion, espaci
     setInquilinos((l) => l.map((x, j) => (j === editando ? { ...x, ...borrador, nif: String(borrador.nif || '').toUpperCase() } : x)));
     setEditando(null);
   };
-  const aplicar = async () => {
+  const aplicar = async (confirmado = false) => {
     if (!n) return onCerrar();
     const malo = conNif.find((x) => !emailValido(x.email));
     if (malo) { setError(avisoEmail(malo)); return; }
     const v = valoresElegidos(CAMPOS, leidos, actuales, eleccion);
+    // Aviso antes de sustituir (04/12/2026): en un contrato que ya existe, si los leídos reemplazan a
+    // sus inquilinos (no «añadir»), se dice quiénes salen y hay que confirmarlo con un segundo clic.
+    if (!nuevo && cambianInquilinos && !anadirInquilinos && !confirmado) {
+      const quedan = new Set(conNif.map((x) => String(x.nif || '').toUpperCase().replace(/[^A-Z0-9]/g, '')));
+      const salen = (contrato.partes || []).filter((p) => p.tercero_id && !quedan.has(String(p.documento || '').toUpperCase().replace(/[^A-Z0-9]/g, '')));
+      if (salen.length) { setConfirmarSalen(salen.map((p) => p.nombre)); setError(''); return; }
+    }
+    setConfirmarSalen(null);
     setOcupado('aplicar'); setError('');
     try {
       const cuerpo = {};
       for (const k of ['modalidad_id', 'tipo_id', 'dia_pago']) if (k in cambios && v[k] != null) cuerpo[k] = Number(v[k]);
       for (const k of ['fecha_inicio', 'fecha_fin', 'renta_mensual', 'forma_pago', 'fianza_importe', 'fianza_depositada_en', 'indice_actualizacion']) if (k in cambios) cuerpo[k] = v[k];
       if ('es_vivienda_habitual_inquilino' in cambios) cuerpo.es_vivienda_habitual_inquilino = v.es_vivienda_habitual_inquilino === '1';
-      // Inquilinos: alta o actualización en Terceros y, en el contrato, el primero titular y el resto cotitulares.
-      let terceroPrincipal = null;
-      if (cambianInquilinos) {
-        const { data: guardados } = await pedir(`/propiedades/${propiedadId}/contratos/inquilinos`, { method: 'POST', body: JSON.stringify({
-          inquilinos: conNif.map((x) => ({ nif: x.nif, tipo_documento: x.tipo_documento || null, nombre: x.nombre, apellidos: x.apellidos, telefono: x.telefono, email: x.email })),
-        }) });
-        const leidasPartes = guardados.filter((g) => g.id).map((g, i) => ({ tercero_id: g.id, rol: i ? 'COTITULAR' : 'TITULAR' }));
-        if (anadirInquilinos && contrato) {
-          // Añadir: se quedan todas las partes que ya tenía (titular, cotitulares, avalistas…)
-          // y los leídos que aún no estaban van al final como cotitulares.
-          const previas = (contrato.partes || []).map((p) => ({ tercero_id: p.tercero_id || null, entidad_id: p.entidad_id || null, rol: p.rol }));
-          const ya = new Set(previas.filter((p) => p.tercero_id).map((p) => String(p.tercero_id)));
-          const hayTitular = previas.some((p) => p.rol === 'TITULAR');
-          cuerpo.partes = [...previas, ...leidasPartes.filter((x) => !ya.has(String(x.tercero_id))).map((x) => ({ ...x, rol: hayTitular ? 'COTITULAR' : x.rol }))];
-        } else cuerpo.partes = leidasPartes;
-        terceroPrincipal = guardados.find((g) => g.id)?.id || null;
-      }
       if (cambiaEspacio || (nuevo && alquilables.length)) cuerpo.espacios = espaciosNuevos.map(Number);
+      let contratoCuerpo;
       if (nuevo) {
         if (alquilables.length && !espacioId) throw new Error(t('falta_espacio', 'Elige el espacio que se alquila (o «Propiedad entera»).'));
-        const faltan = [[t('modalidad', 'Modalidad'), !v.modalidad_id], [t('tipo_contrato', 'Tipo de contrato'), !v.tipo_id], [t('inicio', 'Inicio'), !v.fecha_inicio], [t('renta', 'Renta mensual (€)'), !v.renta_mensual]]
+        const faltan = [[t('modalidad', 'Modalidad'), !v.modalidad_id], [t('tipo_contrato', 'Tipo de contrato'), !v.tipo_id], [t('inicio', 'Inicio'), !v.fecha_inicio], [t('renta', 'Renta mensual (€)'), !v.renta_mensual],
+          [t('inquilino_titular', 'Al menos un inquilino (titular) con nombre, apellidos y documento'), !cambianInquilinos]]
           .filter(([, f]) => f).map(([k]) => k);
         if (faltan.length) throw new Error(`${t('faltan_datos_contrato', 'Para crear el contrato falta')}: ${faltan.join(', ')}.`);
-        const vigente = !v.fecha_fin || v.fecha_fin >= hoy();
-        await pedir(`/propiedades/${propiedadId}/contratos`, { method: 'POST', body: JSON.stringify({
+        contratoCuerpo = {
           explotacion: 'TITULARES', forma_pago: 'TRANSFERENCIA', dia_pago: 1, ...cuerpo,
           modalidad_id: Number(v.modalidad_id), tipo_id: Number(v.tipo_id), fecha_inicio: v.fecha_inicio, renta_mensual: v.renta_mensual,
-          estado: vigente && terceroPrincipal ? 'VIGENTE' : (vigente ? 'BORRADOR' : 'FINALIZADO'),
           archivo_id: archivo.id,   // al mandar el documento a la papelera se borra el contrato (05/11/2026)
-        }) });
+        };
       } else {
         // Con recibos ya emitidos no se cambian ni la renta ni la fecha de inicio (como en el formulario).
         if (Number(contrato.recibos)) { delete cuerpo.renta_mensual; delete cuerpo.fecha_inicio; }
-        if (Object.keys(cuerpo).length) await pedir(`/propiedades/${propiedadId}/contratos/${contrato.id}`, { method: 'PUT', body: JSON.stringify(cuerpo) });
+        contratoCuerpo = cuerpo;
       }
+      // Inquilinos + contrato en UNA operación (04/12/2026): si algo falla, no se guarda nada.
+      await pedir(`/propiedades/${propiedadId}/contratos/aplicar-lectura`, { method: 'POST', body: JSON.stringify({
+        inquilinos: cambianInquilinos ? conNif.map((x) => ({ nif: x.nif, tipo_documento: x.tipo_documento || null, nombre: x.nombre, apellidos: x.apellidos, telefono: x.telefono, email: x.email })) : undefined,
+        anadir: Boolean(anadirInquilinos && contrato),
+        contrato_id: nuevo ? null : contrato.id,
+        contrato: contratoCuerpo,
+      }) });
       await onAplicado?.();
       onCerrar();
     } catch (e) {
@@ -328,7 +334,7 @@ export default function LecturaContrato({ propiedadId, archivo, posicion, espaci
             )}
             <TablaTema columnas={[
               { texto: t('nombre', 'Nombre') }, { texto: t('apellidos', 'Apellidos') }, { texto: t('tipo_doc', 'Tipo doc.') }, { texto: t('nro_doc', 'Nro doc.') },
-              { texto: t('telefono', 'Teléfono') }, { texto: t('email', 'Email') }, { texto: t('en_terceros', 'En Terceros') },
+              { texto: t('telefono', 'Teléfono') }, { texto: t('email', 'Email') }, { texto: t('en_terceros', 'En Contactos') },
             ]}>
               {inquilinos.map((x, i) => (
                 <tr key={i} className={`${claseFila(i)} cursor-pointer`} onDoubleClick={() => abrirInquilino(i)} title={t('doble_clic_inquilino', 'Doble clic: ver y editar este inquilino')}>
@@ -352,9 +358,20 @@ export default function LecturaContrato({ propiedadId, archivo, posicion, espaci
             </TablaTema>
             <Ayuda>{t('doble_clic_ayuda', 'Haz doble clic en un inquilino para verlo y editarlo con letra grande.')}</Ayuda>
             <Ayuda>{!nuevo && anadirInquilinos
-              ? t('ayuda_inquilinos_anadir', 'Al aplicar, los inquilinos se dan de alta en Terceros (o se actualizan sus datos) y se añaden al final del contrato como cotitulares; los que ya tenía se quedan.')
-              : t('ayuda_inquilinos', 'Al aplicar, los inquilinos se dan de alta en Terceros o, si ya están, se sustituyen sus datos por estos. El primero queda como titular del contrato.')}{titularesActuales ? ` ${t('titulares_antes', 'Ahora en el contrato')}: ${titularesActuales}.` : ''}</Ayuda>
+              ? t('ayuda_inquilinos_anadir', 'Al aplicar, los inquilinos se dan de alta en Contactos (o se actualizan sus datos) y se añaden al final del contrato como cotitulares; los que ya tenía se quedan.')
+              : t('ayuda_inquilinos', 'Al aplicar, los inquilinos se dan de alta en Contactos o, si ya están, se sustituyen sus datos por estos. El primero queda como titular del contrato.')}{titularesActuales ? ` ${t('titulares_antes', 'Ahora en el contrato')}: ${titularesActuales}.` : ''}</Ayuda>
           </div>
+        )}
+        {/* Aviso antes de sustituir inquilinos (04/12/2026): quiénes salen del contrato y confirmar. */}
+        {confirmarSalen && (
+          <AvisoAtencion>
+            <span className="block">{t('aviso_salen', 'Vas a sustituir los inquilinos del contrato {c}. Salen del contrato: {n}.').replace('{c}', contrato?.codigo || '').replace('{n}', confirmarSalen.join(', '))}</span>
+            <span className="mt-1 block">{t('aviso_salen_ayuda', 'Si este documento es de otro contrato, elige «Contrato nuevo» en «Va a contratos»; si se suman al contrato, activa «Añadir».')}</span>
+            <span className="mt-2 flex flex-wrap gap-2">
+              <Button type="button" size="sm" onClick={() => aplicar(true)}>{t('si_sustituir', 'Sí, sustituirlos')}</Button>
+              <Button type="button" size="sm" variant="secondary" onClick={() => setConfirmarSalen(null)}>{t('cancelar', 'Cancelar')}</Button>
+            </span>
+          </AvisoAtencion>
         )}
         {/* Botones encima de la tabla de datos (04/11/2026, petición del usuario): se ven sin bajar. */}
         <div className="flex flex-wrap justify-end gap-2">
@@ -362,7 +379,7 @@ export default function LecturaContrato({ propiedadId, archivo, posicion, espaci
             <Button type="button" disabled={Boolean(ocupado)} leftIcon={<Check size={16} />} onClick={onCerrar}>{t('aceptar', 'Aceptar')}</Button>
           ) : (<>
             <Button type="button" variant="secondary" disabled={Boolean(ocupado)} onClick={onCerrar}>{t('no_pasar', 'No pasar a ningún formulario')}</Button>
-            <Button type="button" loading={ocupado === 'aplicar'} disabled={Boolean(ocupado) || !lectura} leftIcon={<Check size={16} />} onClick={aplicar}>
+            <Button type="button" loading={ocupado === 'aplicar'} disabled={Boolean(ocupado) || !lectura} leftIcon={<Check size={16} />} onClick={() => aplicar(false)}>
               {n ? `${t('aplicar', 'Aplicar')} (${n})` : t('aplicar', 'Aplicar')}
             </Button>
           </>)}

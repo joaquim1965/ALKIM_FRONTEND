@@ -10,7 +10,9 @@
  *   /propiedades/:id/espacios[/:espacio]
  * Textos: s_dictionary, contextos «Propiedades», «TipoPropiedad», «TipoEspacio».
  */
+import Toggle from '../../components/UI/Toggle';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useParamUrl } from '../../hooks/useParamUrl';
 import { useSearchParams } from 'react-router-dom';
 import { Building, Copy, FileSignature, ChevronRight, CornerDownRight, Pencil, Trash2, Lock, FileText } from 'lucide-react';
 import Button from '../../components/UI/Button';
@@ -36,6 +38,7 @@ import { ordenArbol, subarbol } from '../../components/Documentos/ordenTipos';
 import CompraPestana from './CompraPestana';
 import ResumenCompra from './ResumenCompra';
 import LecturaNotaSimple from './LecturaNotaSimple';
+import LecturaCatastro, { CATEGORIAS_CATASTRO } from './LecturaCatastro';
 import LecturaFactura, { DESTINO_DE_CATEGORIA } from './LecturaFactura';
 import LecturaPrestamo from './LecturaPrestamo';
 import LecturaContrato from './LecturaContrato';
@@ -102,9 +105,13 @@ export default function PropiedadesPage() {
   const [form, setForm] = useState(VACIA);
   const [guardando, setGuardando] = useState(false);
   const [copiada, setCopiada] = useState(false);
+  // Cuenta asociada (19/12/2026): ban_account.propiedad_id. Se elige aquí y se guarda con «Guardar».
+  const veCuentas = puede('ban_account', 'Read');
+  const puedeCuentas = puedeEscribir && puede('ban_account', 'Write');
+  const [cuentas, setCuentas] = useState([]); const [cuenta, setCuenta] = useState('');
   const [espacio, setEspacio] = useState(null);      // formulario de espacio { id|null, ...campos }
   const [docsEspacio, setDocsEspacio] = useState(null);
-  const [pestanaEspacio, setPestanaEspacio] = useState('datos');
+  const [pestanaEspacio, setPestanaEspacio] = useParamUrl('sub_espacio', 'datos');   // en la dirección (08/12/2026)
   // Sin UF (05/10/2026): contratos de la ficha abierta, para ver en Espacios
   // qué está alquilado y a quién; «Alquilar» abre Contratos con el espacio marcado.
   const [contratosFicha, setContratosFicha] = useState([]);
@@ -121,7 +128,8 @@ export default function PropiedadesPage() {
   // 27/11/2026: tipos creados a mano con otro código (Escritura de Compra, Hipoteca/Préstamo) se leen como los estándar.
   // «Hipoteca/Préstamo» agrupa FEIN, simulaciones, seguros…: solo con el botón de la fila, no al subirlos.
   const ALIAS_CATEGORIA = { ESCRITURA_DE_COMPRA: 'ESCRITURA_COMPRA', HIPOTECA_PRESTAMO: 'ESCRITURA_HIPOTECA' };
-  const LEIBLES = ['NOTA_SIMPLE', 'ESCRITURA_COMPRA', 'ESCRITURA_DE_COMPRA', 'ESCRITURA_HIPOTECA', 'CONTRATO_ARRENDAMIENTO', ...Object.keys(DESTINO_DE_CATEGORIA)];
+  // Catastro (01/12/2026): ficha catastral y certificados de valor catastral / de referencia (el IBI va por Facturas).
+  const LEIBLES = ['NOTA_SIMPLE', 'ESCRITURA_COMPRA', 'ESCRITURA_DE_COMPRA', 'ESCRITURA_HIPOTECA', 'CONTRATO_ARRENDAMIENTO', ...CATEGORIAS_CATASTRO.filter((c) => c !== 'IBI'), ...Object.keys(DESTINO_DE_CATEGORIA)];
   const LEIBLES_FILA = [...LEIBLES, 'HIPOTECA_PRESTAMO'];
   const poner = (a) => setPorLeer((x) => ({ cola: [...x.cola, { ...a, categoria_codigo: ALIAS_CATEGORIA[a.categoria_codigo] || a.categoria_codigo }], hechos: x.cola.length ? x.hechos : 0 }));
   const encolar = (a) => { if (LEIBLES.includes(a.categoria_codigo)) poner(a); };
@@ -129,7 +137,8 @@ export default function PropiedadesPage() {
   // Facturas (27/10/2026): TODA factura de la pestaña Facturas se lee para Hacienda al subirla
   // (y con «Datos para Hacienda» en su fila): LecturaFacturaHacienda → im_invoice.
   const [versionFacturas, setVersionFacturas] = useState(0);
-  const encolarFactura = (a) => setPorLeer((x) => ({ cola: [...x.cola, { ...a, hacienda: true }], hechos: x.cola.length ? x.hechos : 0 }));
+  // Recibo del IBI (01/12/2026): después de sus datos para Hacienda, sus datos catastrales a la ficha.
+  const encolarFactura = (a) => setPorLeer((x) => ({ cola: [...x.cola, { ...a, hacienda: true }, ...(a.categoria_codigo === 'IBI' ? [{ ...a, catastro: true }] : [])], hechos: x.cola.length ? x.hechos : 0 }));
   const siguiente = () => setPorLeer((x) => ({ cola: x.cola.slice(1), hechos: x.hechos + 1 }));
   const leyendo = porLeer.cola[0];
   const posicion = porLeer.hechos + porLeer.cola.length > 1 ? `${porLeer.hechos + 1} / ${porLeer.hechos + porLeer.cola.length}` : '';
@@ -212,7 +221,8 @@ export default function PropiedadesPage() {
    *  y la fecha fin, y las habitaciones con el contrato vencido salían «Libre». */
   const contratoDeEspacio = (espacioId) => {
     const hoyTxt = new Date().toISOString().slice(0, 10);
-    const enCurso = (c) => (c.finalizado !== undefined ? Number(c.finalizado) !== 1
+    const enCurso = (c) => (c.en_curso !== undefined ? Number(c.en_curso) === 1   // 15/12/2026: último contrato sin fecha de salida
+      : c.finalizado !== undefined ? Number(c.finalizado) !== 1
       : ['VIGENTE', 'PRORROGADO'].includes(c.estado));   // sin la columna (backend sin reiniciar)
     return contratosFicha.find((c) => enCurso(c) && c.fecha_inicio <= hoyTxt
       && (!c.espacios.length || c.espacios.some((e) => Number(e.espacio_id) === Number(espacioId))));
@@ -240,15 +250,33 @@ export default function PropiedadesPage() {
 
   // También si ya estás en esta pantalla (01/11/2026: la ruta del semáforo de subidas abre la
   // propiedad en la pestaña donde está el documento).
+  // F5 (08/12/2026): la dirección guarda la ficha abierta y su pestaña (FichaConPestanas con `urlId`); solo se
+  // abre si la ficha de la dirección no es la que ya está abierta.
+  const fichaAbierta = useRef(null);
+  fichaAbierta.current = ficha?.id || null;
   useEffect(() => {
     const id = Number(params.get('id'));
-    if (!id) return;
+    if (!id || id === fichaAbierta.current) return;
     const pestana = params.get('pestana');
-    setParams({}, { replace: true });
     if (pestana) { pestanaInicial.current = pestana; setPestanaFicha(pestana); }
     abrir({ id });
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [params]);
+
+  const abiertaId = ficha ? ficha.id : undefined;      // undefined = ninguna ficha, null = propiedad nueva
+  const leerCuentas = useCallback(async (id) => {
+    const { data } = await pedir('/propiedades/cuentas'); setCuentas(data);
+    setCuenta(String(data.find((c) => id && c.propiedad_id === id)?.id || ''));
+  }, []);
+  useEffect(() => {
+    if (abiertaId === undefined || !veCuentas) return;
+    leerCuentas(abiertaId).catch((e) => setError(e.message));
+  }, [abiertaId, veCuentas, leerCuentas]);
+  /** Solo si ha cambiado. */
+  const guardarCuenta = async (id) => {
+    if (!puedeCuentas || cuenta === String(cuentas.find((c) => ficha.id && c.propiedad_id === ficha.id)?.id || '')) return;
+    await pedir(`/propiedades/${id}/cuenta`, { method: 'PUT', body: JSON.stringify({ cuenta_id: cuenta || null }) }); await leerCuentas(id);
+  };
 
   const guardar = async (ev) => {
     ev.preventDefault();
@@ -256,10 +284,12 @@ export default function PropiedadesPage() {
     try {
       if (ficha.id) {
         await pedir(`/propiedades/${ficha.id}`, { method: 'PUT', body: JSON.stringify(form) });
+        await guardarCuenta(ficha.id);
         await recargarFicha(ficha.id);
         setAviso(t('guardada', 'Propiedad guardada.'));
       } else {
         const { data } = await pedir('/propiedades', { method: 'POST', body: JSON.stringify(form) });
+        await guardarCuenta(data.id);
         await recargarFicha(data.id);
         setAviso(t('creada', 'Propiedad creada. Ya puedes añadir sus espacios y documentos.'));
       }
@@ -405,6 +435,18 @@ export default function PropiedadesPage() {
           </div>
         </Campo>
         <p className="text-xs font-bold sm:col-span-full">{t('direccion_corta_ayuda', 'Para contratos y documentos. Si la dejas vacía se usa la automática.')}</p>
+        {veCuentas && (
+          <Campo etiqueta={t('cuenta_asociada', 'Cuenta asociada')} ancho="sm:col-span-full">
+            <select value={cuenta} onChange={(e) => setCuenta(e.target.value)} className={CLASE_INPUT} disabled={!puedeCuentas}>
+              <option value="">{t('cuenta_ninguna', 'Ninguna')}</option>
+              {cuentas.map((c) => {
+                const deOtra = c.propiedad_id && c.propiedad_id !== ficha?.id;
+                return <option key={c.id} value={c.id} disabled={Boolean(deOtra)}>{[c.alias, c.banco, c.iban.replace(/\s+/g, '').replace(/(.{4})(?=.)/g, '$1 ')].filter(Boolean).join(' · ')}{deOtra ? ` (${t('cuenta_de', 'de')} ${c.propiedad})` : ''}</option>;
+              })}
+            </select>
+          </Campo>
+        )}
+        {veCuentas && <p className="select-text text-xs font-bold sm:col-span-full">{t('cuenta_asociada_ayuda', 'Su IBAN se pone en los contratos. También la usan los extractos, las conciliaciones y el IRPF de esta propiedad.')}</p>}
       </fieldset>
 
       <fieldset className="grid gap-4 rejilla-campos">
@@ -418,6 +460,18 @@ export default function PropiedadesPage() {
         <div />
         <Campo etiqueta={t('valor_catastral', 'Valor catastral (€)')}><input type="number" step="0.01" min="0" {...f('valor_catastral')} className={CLASE_INPUT} disabled={!puedeEscribir} /></Campo>
         <Campo etiqueta={t('valor_catastral_construccion', 'De construcción (€)')}><input type="number" step="0.01" min="0" {...f('valor_catastral_construccion')} className={CLASE_INPUT} disabled={!puedeEscribir} /></Campo>
+        {/* Suelo y % de construcción (01/12/2026): se calculan, no se escriben. Texto seleccionable para el lector de pantalla. */}
+        {(() => {
+          const vc = Number(form.valor_catastral); const vcc = Number(form.valor_catastral_construccion);
+          const ok = vc > 0 && form.valor_catastral_construccion !== '' && vcc >= 0 && vcc <= vc;
+          const euros = (n) => `${n.toLocaleString('es-ES', { minimumFractionDigits: 2, maximumFractionDigits: 2, useGrouping: 'always' })} €`;
+          return (
+            <>
+              <Campo etiqueta={t('valor_catastral_suelo', 'Del suelo (€, calculado)')}><div className={`${CLASE_INPUT} font-mono`} aria-live="polite">{ok ? euros(Math.round((vc - vcc) * 100) / 100) : '—'}</div></Campo>
+              <Campo etiqueta={t('pct_construccion', '% construcción (calculado)')}><div className={`${CLASE_INPUT} font-mono`} aria-live="polite">{ok ? `${(Math.round((vcc / vc) * 1e6) / 1e4).toLocaleString('es-ES', { maximumFractionDigits: 4 })} %` : '—'}</div></Campo>
+            </>
+          );
+        })()}
         <Campo etiqueta={t('anyo_valor_catastral', 'Año del recibo IBI')}><input type="number" min="1990" max="2100" {...f('anyo_valor_catastral')} className={CLASE_INPUT} disabled={!puedeEscribir} /></Campo>
         <div className="flex items-end pb-2 sm:col-span-2"><Casilla etiqueta={t('catastral_revisado', 'Valor catastral revisado (imputación 1,1 %)')} checked={form.catastral_revisado} onChange={(v) => setForm((s) => ({ ...s, catastral_revisado: v }))} /></div>
       </fieldset>
@@ -463,12 +517,11 @@ export default function PropiedadesPage() {
           </>)}
           {pestanaEspacio === 'otros' && (<>
           {/* Zona común: Sí/No, primer campo de «Otros datos»; por defecto No (05/10/2026). */}
-          <Campo etiqueta={t('es_comun', 'Zona común (no se alquila; reparte gastos)')}>
-            <select value={espacio.es_comun ? '1' : '0'} onChange={(e) => setEspacio((s) => ({ ...s, es_comun: e.target.value === '1' }))} className={CLASE_INPUT}>
-              <option value="0">{t('no', 'No')}</option>
-              <option value="1">{t('si', 'Sí')}</option>
-            </select>
-          </Campo>
+          {/* Interruptor en lugar de desplegable Sí/No (15/12/2026, norma del usuario). */}
+          <div className="flex items-end pb-1">
+            <Toggle checked={Boolean(espacio.es_comun)} onChange={(si) => setEspacio((s) => ({ ...s, es_comun: si }))}
+              label={t('es_comun', 'Zona común (no se alquila; reparte gastos)')} />
+          </div>
           <Campo etiqueta={t('superficie_util', 'Superficie útil (m²)')}><input type="number" step="0.01" min="0" {...fe('superficie_util')} className={CLASE_INPUT} /></Campo>
           <Campo etiqueta={t('coeficiente_reparto', 'Coeficiente de reparto (%)')}><input type="number" step="0.0001" min="0" max="100" {...fe('coeficiente_reparto')} className={CLASE_INPUT} /></Campo>
           <Campo etiqueta={t('renta_objetivo', 'Renta objetivo (€/mes)')}><input type="number" step="0.01" min="0" {...fe('renta_objetivo')} className={CLASE_INPUT} /></Campo>
@@ -563,9 +616,11 @@ export default function PropiedadesPage() {
       {ficha && (
         <FichaConPestanas
           titulo={ficha.datos ? `${ficha.datos.codigo} · ${ficha.datos.nombre}` : t('nueva', 'Nueva propiedad')}
+          rastro={ficha.datos?.nombre || null}
           subtitulo={ficha.datos ? `${ficha.datos.entidad_nombre} · ${t(`estado_${String(ficha.datos.estado).toLowerCase()}`, ficha.datos.estado)}` : null}
           guardado={Boolean(ficha.id)}
           inicial={pestanaInicial.current || undefined}
+          urlId={ficha.id || undefined}
           activa={pestanaFicha || undefined}
           onActiva={setPestanaFicha}
           etiquetaCerrar={t('cerrar', 'Cerrar')}
@@ -575,22 +630,22 @@ export default function PropiedadesPage() {
             { id: 'espacios', etiqueta: t('pestana_espacios', 'Espacios'), contador: plano.length || null, requiereGuardado: true, ayudaDesactivada: t('guarda_primero', 'Guarda primero la propiedad'), contenido: pestanaEspacios },
             ...(veComunicaciones ? [{ id: 'comunicaciones', etiqueta: t('pestana_comunicaciones', 'Comunicaciones'), requiereGuardado: true, ayudaDesactivada: t('guarda_primero', 'Guarda primero la propiedad'), contenido: ficha.id && <ComunicacionesPestana propiedadId={ficha.id} propiedadNombre={[ficha.datos?.codigo, ficha.datos?.nombre].filter(Boolean).join(' · ')} espacios={plano} contratos={contratosFicha} puedeEscribir={puedeComunicaciones} /> }] : []),
             { id: 'compra', etiqueta: t('pestana_compra', 'Compra'), requiereGuardado: true, ayudaDesactivada: t('guarda_primero', 'Guarda primero la propiedad'), contenido: ficha.id && <CompraPestana propiedadId={ficha.id} version={versionCompra} puedeEscribir={puedeEscribir} onCambio={() => setVersionCompra((v) => v + 1)} cabecera={<ResumenCompra propiedadId={ficha.id} version={versionCompra} puedeEscribir={puedeEscribir} />} /> },
-            { id: 'mejoras', etiqueta: t('pestana_mejoras', 'Mejoras'), requiereGuardado: true, ayudaDesactivada: t('guarda_primero', 'Guarda primero la propiedad'), contenido: ficha.id && <CompraPestana tipo="mejoras" version={versionCompra} propiedadId={ficha.id} puedeEscribir={puedeEscribir} onCambio={() => setVersionCompra((v) => v + 1)} /> },
+            // Pestañas Mejoras y Garantías quitadas (15/12/2026, petición del usuario). Copia: _to_delete/2026-12-15.
             ...(veTitulares ? [{ id: 'titulares', etiqueta: t('pestana_titulares', 'Titulares'), requiereGuardado: true, ayudaDesactivada: t('guarda_primero', 'Guarda primero la propiedad'), contenido: ficha.id && <TitularesPestana propiedadId={ficha.id} puedeEscribir={puedeTitulares && !Number(ficha.datos?.es_de_tercero)} onCambio={cargar} /> }] : []),
             ...(vePrestamos ? [{ id: 'prestamos', etiqueta: t('pestana_prestamos', 'Préstamos'), requiereGuardado: true, ayudaDesactivada: t('guarda_primero', 'Guarda primero la propiedad'), contenido: ficha.id && <PrestamosPestana propiedadId={ficha.id} version={versionPrestamos} puedeEscribir={puedePrestamos} /> }] : []),
             // Resumen para la Renta por año (28/10/2026): de momento solo gastos.
             { id: 'hacienda', etiqueta: t('pestana_hacienda', 'Hacienda'), requiereGuardado: true, ayudaDesactivada: t('guarda_primero', 'Guarda primero la propiedad'), contenido: ficha.id && <HaciendaPestana propiedadId={ficha.id} propiedadNombre={[ficha.datos?.codigo, ficha.datos?.nombre].filter(Boolean).join(' · ')} puedeEscribir={puedeEscribir} version={versionFacturas} /> },
-            ...(veGarantias ? [{ id: 'garantias', etiqueta: t('pestana_garantias', 'Garantías'), requiereGuardado: true, ayudaDesactivada: t('guarda_primero', 'Guarda primero la propiedad'), contenido: ficha.id && <GarantiasPestana key={`gar-${versionFacturas}`} propiedadId={ficha.id} espacios={plano} puedeEscribir={puedeGarantias} /> }] : []),
+            // Pestañas Mejoras y Garantías quitadas (15/12/2026, petición del usuario). Copia: _to_delete/2026-12-15.
             ...(veClaves ? [{ id: 'claves', etiqueta: t('pestana_claves', 'Claves'), requiereGuardado: true, ayudaDesactivada: t('guarda_primero', 'Guarda primero la propiedad'), contenido: ficha.id && <ClavesPestana propiedadId={ficha.id} puedeEscribir={puedeClaves} /> }] : []),
             // Al final y en este orden (04/11/2026, petición del usuario): Documentos, Contratos, Facturas y
             // Multimedia, cada una con el total de documentos que tiene.
             { id: 'documentos', etiqueta: t('pestana_documentos', 'Documentos'), contador: conteoDocs.documentos, requiereGuardado: true, ayudaDesactivada: t('guarda_primero', 'Guarda primero la propiedad'), contenido: ficha.id && <DocumentosObjeto tabla="im_property" id={ficha.id} soloLectura={!puedeEscribir} onSubido={encolar} leibles={LEIBLES_FILA} onLeer={encolarFila} excluirGrupo={[GRUPO_FACTURAS, GRUPO_CONTRATOS, GRUPO_MULTIMEDIA]} avisoExcluido={`${td('facturas_en_pestana', 'Las facturas están en la pestaña «Facturas».')} ${td('contratos_en_pestana', 'Los contratos están en la pestaña «Contratos» → Documentos.')} ${td('fotos_en_pestana', 'Las fotos y vídeos están en la pestaña «Multimedia».')}`} /> },
-            ...(veContratos ? [{ id: 'contratos', etiqueta: t('pestana_contratos', 'Contratos'), contador: contratosFicha.filter((c) => Number(c.finalizado) !== 1).length || null,   /* contratos vigentes = no finalizados (04/11/2026, petición del usuario) */ requiereGuardado: true, ayudaDesactivada: t('guarda_primero', 'Guarda primero la propiedad'), contenido: ficha.id && <ContratosPestana propiedadId={ficha.id} propiedadNombre={ficha.datos?.nombre} espacios={plano} puedeEscribir={puedeContratos} preseleccion={alquilar} onPreseleccionUsada={() => setAlquilar(null)} onCambio={() => { cargarContratos(ficha.id); cargar(); }}
+            ...(veContratos ? [{ id: 'contratos', etiqueta: t('pestana_contratos', 'Contratos'), contador: contratosFicha.filter((c) => Number(c.finalizado) !== 1).length || null,   /* contratos vigentes = no finalizados (04/11/2026, petición del usuario) */ requiereGuardado: true, ayudaDesactivada: t('guarda_primero', 'Guarda primero la propiedad'), contenido: ficha.id && <ContratosPestana abrirContratoId={Number(params.get('contrato')) || null} propiedadId={ficha.id} propiedadNombre={ficha.datos?.nombre} espacios={plano} puedeEscribir={puedeContratos} preseleccion={alquilar} onPreseleccionUsada={() => setAlquilar(null)} onCambio={() => { cargarContratos(ficha.id); cargar(); }}
               version={versionContratos}
               documentos={<DocumentosObjeto tabla="im_property" id={ficha.id} soloLectura={!puedeEscribir} onSubido={encolar} leibles={LEIBLES_FILA} onLeer={encolarFila} grupo={GRUPO_CONTRATOS} porAnyo destinos={destinosContratos} />} /> }] : []),
             // Facturas (15/10/2026): los documentos del grupo FACTURAS, por años. En
             // Documentos ese grupo no sale (mismos archivos, otra vista).
-            { id: 'facturas', etiqueta: t('pestana_facturas', 'Facturas'), contador: conteoDocs.facturas, requiereGuardado: true, ayudaDesactivada: t('guarda_primero', 'Guarda primero la propiedad'), contenido: ficha.id && <DocumentosObjeto key={`facturas-${versionFacturas}`} tabla="im_property" id={ficha.id} soloLectura={!puedeEscribir} onSubido={encolarFactura} leibles onLeer={encolarFactura} grupo={GRUPO_FACTURAS} porAnyo tipoHacienda /> },
+            { id: 'facturas', etiqueta: t('pestana_facturas', 'Facturas'), contador: conteoDocs.facturas, requiereGuardado: true, ayudaDesactivada: t('guarda_primero', 'Guarda primero la propiedad'), contenido: ficha.id && <DocumentosObjeto version={versionFacturas} tabla="im_property" id={ficha.id} soloLectura={!puedeEscribir} onSubido={encolarFactura} leibles onLeer={encolarFactura} grupo={GRUPO_FACTURAS} porAnyo tipoHacienda /> },
             // Multimedia (29/10/2026): fotos y vídeos, una sola vez, con enlaces entre carpetas.
             { id: 'multimedia', etiqueta: t('pestana_multimedia', 'Multimedia'), contador: conteoDocs.multimedia, requiereGuardado: true, ayudaDesactivada: t('guarda_primero', 'Guarda primero la propiedad'), contenido: ficha.id && <GaleriaMultimedia propiedadId={ficha.id} puedeEscribir={puedeEscribir} /> },
           ]}
@@ -607,6 +662,21 @@ export default function PropiedadesPage() {
             await recargarFicha(ficha.id);
             setForm((f) => ({ ...f, ...Object.fromEntries(Object.entries(cambios).map(([k, v]) => [k, v ?? ''])) }));
             setAviso(t('nota_aplicada', 'Datos de la nota simple guardados.'));
+            cargar();
+          }}
+        />
+      )}
+      {leyendo && ficha?.id && !leyendo.hacienda && (leyendo.catastro || CATEGORIAS_CATASTRO.includes(leyendo.categoria_codigo)) && (
+        <LecturaCatastro
+          key={`catastro-${leyendo.id}`}
+          propiedadId={ficha.id}
+          archivo={leyendo}
+          posicion={posicion}
+          onCerrar={siguiente}
+          onAplicado={async (cambios) => {
+            await recargarFicha(ficha.id);
+            setForm((f) => ({ ...f, ...Object.fromEntries(Object.entries(cambios).map(([k, v]) => [k, k === 'catastral_revisado' ? v === '1' || v === true : (v ?? '')])) }));
+            setAviso(t('catastro_aplicado', 'Datos catastrales guardados.'));
             cargar();
           }}
         />

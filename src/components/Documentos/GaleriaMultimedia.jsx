@@ -14,6 +14,7 @@
  *      DELETE /files/:id/vinculos/:enlace · DELETE /files/:id (papelera) · GET /files/:id/descarga
  */
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { useParamUrl } from '../../hooks/useParamUrl';
 import { Images, List, Link2, Unlink, Trash2, Film, ImageOff, Check, Upload, Play, Globe } from 'lucide-react';
 import Button from '../UI/Button';
 import DocumentosObjeto from './DocumentosObjeto';
@@ -103,7 +104,7 @@ function Miniatura({ a, url, t }) {
 export default function GaleriaMultimedia({ propiedadId, puedeEscribir = false }) {
   const { t } = useTmTr('Multimedia');
   const { t: tc } = useTmTr('CategoriaArchivo');
-  const [vista, setVista] = useState('galeria');
+  const [vista, setVista] = useParamUrl('sub_multimedia', 'galeria');   // en la dirección: F5 vuelve a ella (08/12/2026)
   const [datos, setDatos] = useState(null);
   const [urls, setUrls] = useState({});
   const [error, setError] = useState('');

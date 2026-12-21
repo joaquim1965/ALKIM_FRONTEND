@@ -122,11 +122,11 @@ export default function MovimientosPage() {
       if (!esDeLaEmpresa(movimiento, empresaActiva)) return false;
       if (filters.cuenta && String(movimiento.cuenta_id) !== String(filters.cuenta)) return false;
       // El desplegable manda «pendiente» / «conciliado» —los mismos valores que
-      // entiende el servidor—, y el movimiento trae un número: 0 es pendiente y
-      // cualquier otra cosa, conciliado.
-      const conciliado = Number(movimiento.estatus) !== 0;
-      if (filters.estado === 'pendiente' && conciliado) return false;
-      if (filters.estado === 'conciliado' && !conciliado) return false;
+      // entiende el servidor—. El movimiento trae `conciliado` (13/12/2026, antes
+      // `estatus`): NO, PARCIAL o SI. Pendiente = no está entero; conciliado = algo lo está.
+      const estadoConc = movimiento.conciliado || 'NO';
+      if (filters.estado === 'pendiente' && estadoConc === 'SI') return false;
+      if (filters.estado === 'conciliado' && estadoConc === 'NO') return false;
       const fecha = String(movimiento.fecha || '').slice(0, 10);
       if (filters.desde && fecha < filters.desde) return false;
       if (filters.hasta && fecha > filters.hasta) return false;
@@ -151,7 +151,7 @@ export default function MovimientosPage() {
     const rows = visibles.map((item) => [
       item.fecha?.slice(0, 10), item.cuenta_alias, item.banco_nombre, item.concepto_bancario,
       item.referencia, item.importe, item.saldo_posterior,
-      Number(item.estatus) === 0 ? 'Pendiente' : 'Conciliado', item.importacion_id || '',
+      (item.conciliado || 'NO') === 'NO' ? 'Pendiente' : 'Conciliado', item.importacion_id || '',
     ]);
     const blob = new Blob([[headers, ...rows].map((row) => row.map(csv).join(';')).join('\n')], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
@@ -183,7 +183,8 @@ export default function MovimientosPage() {
             </p>
           )}
         </div>
-        <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-5">
+        {/* items-end (13/12/2026): las fechas llevan su etiqueta encima y el resto de filtros se alinea por abajo. */}
+        <div className="grid items-end gap-3 md:grid-cols-2 xl:grid-cols-5">
           <select className="input-base" name="cuenta" value={filters.cuenta} onChange={update} aria-label={t('filter_account')}>
             {porBanco.map(([banco, cuentas]) => (
               <optgroup key={banco} label={banco}>
@@ -193,8 +194,15 @@ export default function MovimientosPage() {
               </optgroup>
             ))}
           </select>
-          <CampoFecha className="input-base" name="desde" value={filters.desde} onChange={update} aria-label={t('filter_from')} />
-          <CampoFecha className="input-base" name="hasta" value={filters.hasta} onChange={update} aria-label={t('filter_to')} />
+          {/* «Desde» y «Hasta» visibles encima de cada fecha (13/12/2026, petición del usuario). */}
+          <label className="flex flex-col gap-1">
+            <span className="select-text text-xs font-bold text-on-surface1">{t('filter_from')}</span>
+            <CampoFecha className="input-base" name="desde" value={filters.desde} onChange={update} />
+          </label>
+          <label className="flex flex-col gap-1">
+            <span className="select-text text-xs font-bold text-on-surface1">{t('filter_to')}</span>
+            <CampoFecha className="input-base" name="hasta" value={filters.hasta} onChange={update} />
+          </label>
           <select className="input-base" name="estado" value={filters.estado} onChange={update} aria-label={t('filter_status')}>
             <option value="">{t('all_statuses')}</option><option value="pendiente">{t('status_pending_plural')}</option><option value="conciliado">{t('status_reconciled_plural')}</option>
           </select>
@@ -244,8 +252,8 @@ export default function MovimientosPage() {
                 {/* Una letra, no una etiqueta de color: en blanco está
                     pendiente y con «C» conciliado. Ocupa una columna estrecha y
                     se lee de un vistazo en una lista larga. */}
-                <td className="p-3 text-center" title={Number(item.estatus) === 0 ? t('status_pending') : t('status_reconciled')}>
-                  {Number(item.estatus) === 0 ? '' : t('status_reconciled_short')}
+                <td className="p-3 text-center" title={(item.conciliado || 'NO') === 'NO' ? t('status_pending') : t('status_reconciled')}>
+                  {(item.conciliado || 'NO') === 'NO' ? '' : t('status_reconciled_short')}
                 </td>
               </tr>)}</tbody>
             </table>
@@ -256,7 +264,7 @@ export default function MovimientosPage() {
 
       {selected && <div className="fixed inset-0 z-50 flex items-center justify-center bg-modal-backdrop/70 p-4" role="dialog" aria-modal="true" aria-label={t('detail_title')}>
         <Card className="w-full max-w-xl p-6 shadow-xl"><div className="mb-4 flex items-start justify-between"><div><h2 className="text-xl font-bold text-on-surface1">{t('detail_title')}</h2><p className="text-sm text-on-surface1">{selected.cuenta_alias} · {selected.banco_nombre}</p></div><Button variant="ghost" title={t('close_detail')} onClick={() => setSelected(null)}><X size={20} /></Button></div>
-          <dl className="grid grid-cols-2 gap-4 text-on-surface1"><div><dt className="text-xs uppercase">{t('col_date')}</dt><dd className="font-bold">{new Date(selected.fecha).toLocaleDateString('es-ES')}</dd></div><div><dt className="text-xs uppercase">{t('col_amount')}</dt><dd className={`font-mono font-bold ${Number(selected.importe) < 0 ? 'text-destructive-text' : 'text-on-surface1'}`}>{money(selected.importe, selected.moneda)}</dd></div><div className="col-span-2"><dt className="text-xs uppercase">{t('col_concept')}</dt><dd className="font-semibold">{selected.concepto_bancario}</dd></div><div><dt className="text-xs uppercase">{t('col_reference')}</dt><dd>{selected.referencia || t('reference_missing')}</dd></div><div><dt className="text-xs uppercase">{t('detail_balance_after')}</dt><dd className="font-mono">{selected.saldo_posterior == null ? t('value_missing') : money(selected.saldo_posterior, selected.moneda)}</dd></div><div><dt className="text-xs uppercase">{t('col_status')}</dt><dd>{Number(selected.estatus) === 0 ? t('status_pending_long') : t('status_reconciled')}</dd></div><div><dt className="text-xs uppercase">{t('detail_import')}</dt><dd>{selected.importacion_id ? `#${selected.importacion_id}` : t('import_missing')}</dd></div></dl>
+          <dl className="grid grid-cols-2 gap-4 text-on-surface1"><div><dt className="text-xs uppercase">{t('col_date')}</dt><dd className="font-bold">{new Date(selected.fecha).toLocaleDateString('es-ES')}</dd></div><div><dt className="text-xs uppercase">{t('col_amount')}</dt><dd className={`font-mono font-bold ${Number(selected.importe) < 0 ? 'text-destructive-text' : 'text-on-surface1'}`}>{money(selected.importe, selected.moneda)}</dd></div><div className="col-span-2"><dt className="text-xs uppercase">{t('col_concept')}</dt><dd className="font-semibold">{selected.concepto_bancario}</dd></div><div><dt className="text-xs uppercase">{t('col_reference')}</dt><dd>{selected.referencia || t('reference_missing')}</dd></div><div><dt className="text-xs uppercase">{t('detail_balance_after')}</dt><dd className="font-mono">{selected.saldo_posterior == null ? t('value_missing') : money(selected.saldo_posterior, selected.moneda)}</dd></div><div><dt className="text-xs uppercase">{t('col_status')}</dt><dd>{(selected.conciliado || 'NO') === 'NO' ? t('status_pending_long') : t('status_reconciled')}</dd></div><div><dt className="text-xs uppercase">{t('detail_import')}</dt><dd>{selected.importacion_id ? `#${selected.importacion_id}` : t('import_missing')}</dd></div></dl>
         </Card>
       </div>}
     </div>

@@ -106,6 +106,7 @@ export function MenuRaw({
         className={itemClasses}
         onClick={!isDisabled ? item.onClick : undefined}
         role="menuitem"
+        data-speech-label={typeof item.label === 'string' ? item.label : undefined}
         tabIndex={!isDisabled ? 0 : -1}
         onKeyDown={
           !isDisabled

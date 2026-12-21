@@ -7,11 +7,15 @@ import authService from "../services/authService";
 import { useStore } from "../hooks/useStore";
 import { changePasswordSchema, updateProfileSchema } from "../validations/authSchemas";
 import { useTmTr } from "../contexts/TmTrContext";
-import { Building2, Lock, User, Shield, Sun, Moon, Zap, Globe, Save, KeyRound, Volume2, VolumeX } from "lucide-react";
+import { Building2, Lock, User, Shield, Sun, Moon, Zap, Globe, Save, KeyRound, Volume2, VolumeX, HardDrive } from "lucide-react";
 import PermissionsMatrix from "../components/User/PermissionsMatrix";
 import EntidadesGrupo from "../components/User/EntidadesGrupo";
 import { apiFetch, authHeaders } from "../services/api";
 import { sonidosHabilitados, habilitarSonidos, EVENTO_SONIDOS } from "../hooks/useMenuSpeech";
+import { formatTamano } from "../utils/format";
+
+// Franja gratuita de almacenamiento de Cloudflare R2 (09/12/2026): 10 GB al mes; por encima se paga por GB.
+const GB_GRATIS_R2 = 10;
 
 /**
  * ControlPanel: Vista unificada de gestión de perfil, apariencia y seguridad.
@@ -47,6 +51,18 @@ const ControlPanel = () => {
         window.addEventListener(EVENTO_SONIDOS, alCambiar);
         return () => window.removeEventListener(EVENTO_SONIDOS, alCambiar);
     }, []);
+
+    // Almacenamiento en R2 (09/12/2026, petición del usuario): archivos y espacio usados, para
+    // no tener que mirarlo en Cloudflare. Sale de GET /files/mantenimiento (la misma cifra que
+    // Sistema → Explorador de archivos → Mantenimiento). Si no hay permiso, no se muestra.
+    const [almacen, setAlmacen] = useState(null);
+    useEffect(() => {
+        if (!user) return;
+        apiFetch('/files/mantenimiento', { headers: authHeaders() })
+            .then((r) => r.json())
+            .then((body) => setAlmacen(body.success ? body.data : null))
+            .catch(() => setAlmacen(null));
+    }, [user?.uid]);
 
     const [errors, setErrors] = useState({});
     const [loading, setLoading] = useState(false);
@@ -152,8 +168,43 @@ const ControlPanel = () => {
                     {t('Guardarcambios') || 'Grabas'}
                 </Button>
             </div>
+            {almacen && <AlmacenR2 />}
         </form>
     );
+
+    // Almacenamiento en Cloudflare R2: archivos activos, espacio usado y qué parte es de la
+    // franja gratuita (10 GB/mes). Texto seleccionable, para el lector de pantalla.
+    const AlmacenR2 = () => {
+        const bytes = Number(almacen.bytes) || 0;
+        const gb = bytes / 1024 ** 3;
+        const pct = Math.round((gb / GB_GRATIS_R2) * 100);
+        return (
+            <div className="p-6 bg-surface2 rounded-2xl border border-border">
+                <h3 className="text-lg font-bold mb-1 flex items-center gap-2">
+                    <HardDrive size={18} className="text-primary" /> {t('AlmacenR2') || 'Almacenamiento (Cloudflare R2)'}
+                </h3>
+                <p className="text-sm text-on-surface2 mb-4">
+                    {t('AlmacenR2Ayuda') || 'R2 no tiene un espacio fijo: los primeros 10 GB al mes son gratis y por encima se paga por GB. La cifra oficial y las operaciones del mes están en el panel de Cloudflare → R2 → alkim-media → Metrics.'}
+                </p>
+                <dl className="flex flex-wrap gap-x-8 gap-y-2">
+                    {[
+                        [t('AlmacenArchivos') || 'Archivos', Number(almacen.activos) || 0],
+                        [t('AlmacenUsado') || 'Espacio usado', formatTamano(bytes)],
+                        [t('AlmacenGratis') || 'De la franja gratuita', `${pct} % de ${GB_GRATIS_R2} GB`],
+                        [t('AlmacenPapelera') || 'En la papelera', Number(almacen.papelera) || 0],
+                    ].map(([k, v]) => (
+                        <div key={k} className="flex items-baseline gap-2">
+                            <dt className="text-xs font-bold uppercase tracking-widest text-on-surface2">{k}:</dt>
+                            <dd className="font-mono text-base font-black select-text">{v}</dd>
+                        </div>
+                    ))}
+                </dl>
+                <div className="mt-3 h-2 w-full overflow-hidden rounded-full bg-border" role="progressbar" aria-valuenow={Math.min(pct, 100)} aria-valuemin={0} aria-valuemax={100} aria-label={t('AlmacenGratis') || 'De la franja gratuita'}>
+                    <div className={`h-full ${pct >= 90 ? 'bg-destructive' : 'bg-primary'}`} style={{ width: `${Math.min(pct, 100)}%` }} />
+                </div>
+            </div>
+        );
+    };
 
     const AppearanceTab = () => (
         <div className="space-y-8 animate-in fade-in duration-300 max-w-2xl">
@@ -292,6 +343,7 @@ const ControlPanel = () => {
                     tabs={tabItems}
                     orientation="vertical"
                     className="h-full"
+                    urlParam="tab"
                 />
             </div>
         </div>

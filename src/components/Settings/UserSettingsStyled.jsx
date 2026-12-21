@@ -162,11 +162,11 @@ const AccountSection = ({ sections, onSave, t, label, loading, user, getEnumLabe
             <Input label={t('TC s_user:fecha_ultimo_intento')} value={sections.account.fecha_ultimo_intento ? new Date(sections.account.fecha_ultimo_intento).toLocaleString() : '—'} disabled leftIcon={<Calendar size={16} />} size="md" />
             
             <div className="col-span-1 md:col-span-2 flex gap-4 mt-auto">
-                <div className={`flex flex-1 items-center justify-center gap-2 h-[45px] px-4 rounded-xl font-bold text-sm border ${sections.account.verif_eml ? 'bg-success text-on-success border-success-border' : 'bg-warning/20 text-warning border-warning-border'}`}>
+                <div className={`flex flex-1 items-center justify-center gap-2 h-[45px] px-4 rounded-xl font-bold text-sm border ${sections.account.verif_eml ? 'bg-success text-on-success border-success-border' : 'bg-warning/20 border-warning-border'}`}>
                     {sections.account.verif_eml ? <CheckCircle size={18} /> : <AlertTriangle size={18} />}
                     {sections.account.verif_eml ? label('EmailVerified') : label('EmailNotVerified')}
                 </div>
-                <div className={`flex flex-1 items-center justify-center gap-2 h-[45px] px-4 rounded-xl font-bold text-sm border ${sections.account.verif_tel ? 'bg-success text-on-success border-success-border' : 'bg-warning/20 text-warning border-warning-border'}`}>
+                <div className={`flex flex-1 items-center justify-center gap-2 h-[45px] px-4 rounded-xl font-bold text-sm border ${sections.account.verif_tel ? 'bg-success text-on-success border-success-border' : 'bg-warning/20 border-warning-border'}`}>
                     {sections.account.verif_tel ? <CheckCircle size={18} /> : <AlertTriangle size={18} />}
                     {sections.account.verif_tel ? label('PhoneVerified') : label('PhoneNotVerified')}
                 </div>
@@ -645,6 +645,7 @@ const UserSettingsStyled = ({
                     orientation="vertical" 
                     defaultTab={activeTab}
                     onChange={onTabChange}
+                    urlParam="tab"
                     className="h-full bg-surface1 border-r border-border"
                 />
             </div>

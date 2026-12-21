@@ -42,6 +42,10 @@ export default defineConfig(({ mode, command }) => {
       port,
       host,
       strictPort: true, // Fija el puerto para evitar cambios automáticos
+      // Acceso desde fuera por el túnel de Cloudflare (03/12/2026): dev.alkim.es → este servidor
+      // (localhost:4430). Vite bloquea los nombres que no conoce; el acceso lo controla Cloudflare
+      // Access (solo los correos autorizados). La recarga en caliente va por wss://dev.alkim.es.
+      allowedHosts: ['dev.alkim.es'],
       // ⚠ Cada familia de rutas del backend necesita SU línea aquí.
       //
       // Lo que no esté en esta lista no llega al backend: se lo queda el
@@ -73,7 +77,11 @@ export default defineConfig(({ mode, command }) => {
         '^/calendario(/|\\?|$)': { target: 'https://localhost:3000', secure: false, changeOrigin: true },
         // Cartera y Terceros (04/10/2026): faltaban y en local no llegaban al backend.
         '^/propiedades(/|\\?|$)': { target: 'https://localhost:3000', secure: false, changeOrigin: true },
+        // Firmas (19/12/2026). No choca con la página /firmar.
+        '^/firmas(/|\\?|$)': { target: 'https://localhost:3000', secure: false, changeOrigin: true },
         '^/recibos(/|\\?|$)': { target: 'https://localhost:3000', secure: false, changeOrigin: true },
+        // Conciliaciones (13/12/2026). La pantalla es «/tesoreria/conciliaciones».
+        '^/conciliaciones(/|\\?|$)': { target: 'https://localhost:3000', secure: false, changeOrigin: true },
         '^/terceros(/|\\?|$)': { target: 'https://localhost:3000', secure: false, changeOrigin: true },
         '^/avisos(/|\\?|$)': { target: 'https://localhost:3000', secure: false, changeOrigin: true },
         // Proveedores de IA (05/10/2026). La pantalla es «/sistema/ia».

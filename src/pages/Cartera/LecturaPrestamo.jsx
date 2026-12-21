@@ -9,6 +9,10 @@
  * pasan: tipo, fecha, importe, interés, cuotas, periodicidad, fijo/variable, índice,
  * diferencial, gastos de formalización e intervinientes (por NIF en Entidades).
  *
+ * Nunca bloquea (02/12/2026, petición del usuario): si falta algo (la cuenta de cargo, la fecha,
+ * el importe…) se avisa, los datos no leídos salen debajo para escribirlos a mano (conFaltan) y
+ * el préstamo se guarda igual; se completa después en Préstamos ▸ «Completar datos».
+ *
  * API: POST /propiedades/:id/prestamos/leer · GET/POST/PUT /propiedades/:id/prestamos[/:prestamo[/cuadro]]
  */
 import React, { useEffect, useMemo, useState } from 'react';
@@ -114,6 +118,13 @@ export default function LecturaPrestamo({ propiedadId, archivo, posicion, onCerr
 
   const cambios = lectura ? cambiosElegidos(CAMPOS, leidos, actuales, eleccion) : {};
   const n = Object.keys(cambios).length;
+  // Lo que falta para un préstamo completo (02/12/2026): se avisa, pero no impide guardar.
+  const elegidos = lectura ? valoresElegidos(CAMPOS, leidos, actuales, eleccion) : {};
+  const faltan = lectura && nuevo
+    ? [[t('falta_cuenta', 'cuenta de cargo'), !cuentaId], [t('falta_fecha', 'fecha de inicio'), !elegidos.fecha_inicio],
+      [t('falta_importe', 'importe'), elegidos.importe_concedido == null], [t('falta_interes', 'tipo de interés'), elegidos.tipo_interes == null],
+      [t('falta_cuotas', 'número de cuotas'), !elegidos.num_cuotas]].filter(([, f]) => f).map(([k]) => k)
+    : [];
 
   const aplicar = async () => {
     if (!n) return onCerrar();
@@ -123,11 +134,9 @@ export default function LecturaPrestamo({ propiedadId, archivo, posicion, onCerr
     setOcupado('aplicar'); setError('');
     try {
       if (nuevo) {
-        const faltan = [['cuenta', !cuentaId], ['fecha de inicio', !v.fecha_inicio], ['importe', v.importe_concedido == null], ['tipo de interés', v.tipo_interes == null], ['número de cuotas', !v.num_cuotas]]
-          .filter(([, f]) => f).map(([k]) => k);
-        if (faltan.length) throw new Error(`${t('faltan_datos', 'Para crear el préstamo falta')}: ${faltan.join(', ')}.`);
+        // Se guarda aunque falte algo (02/12/2026): sin cuenta o sin datos del cuadro, se completa después.
         await pedir(`/propiedades/${propiedadId}/prestamos`, { method: 'POST', body: JSON.stringify({
-          cuenta_id: Number(cuentaId), tipo: v.tipo || 'HIPOTECA', fecha_inicio: v.fecha_inicio, importe_concedido: v.importe_concedido,
+          cuenta_id: cuentaId ? Number(cuentaId) : null, banco: lectura?.banco || null, tipo: v.tipo || 'HIPOTECA', fecha_inicio: v.fecha_inicio, importe_concedido: v.importe_concedido,
           tipo_interes: v.tipo_interes, num_cuotas: v.num_cuotas, periodicidad: v.periodicidad || 'MENSUAL',
           tipo_interes_variable: variable, indice: v.indice, diferencial: v.diferencial, gastos_formalizacion: v.gastos_formalizacion,
           ...(partes.length ? { partes } : {}),
@@ -140,9 +149,12 @@ export default function LecturaPrestamo({ propiedadId, archivo, posicion, onCerr
         if (ROLES.some(([rol]) => `partes_${rol}` in cambios)) ed.partes = partes;
         if (Object.keys(ed).length) await pedir(base, { method: 'PUT', body: JSON.stringify(ed) });
         // Importe, interés, cuotas o fecha: se recalcula el cuadro (y el préstamo).
-        if (['importe_concedido', 'tipo_interes', 'num_cuotas', 'fecha_inicio'].some((k) => k in cambios)) {
+        // Solo si hay todo lo necesario para el cuadro (02/12/2026); si no, se queda como estaba.
+        const numCuotas = v.num_cuotas || actuales.num_cuotas;
+        if (['importe_concedido', 'tipo_interes', 'num_cuotas', 'fecha_inicio'].some((k) => k in cambios)
+          && v.importe_concedido != null && v.tipo_interes != null && numCuotas && v.fecha_inicio) {
           await pedir(`${base}/cuadro`, { method: 'POST', body: JSON.stringify({
-            importe: v.importe_concedido, tipo_interes: v.tipo_interes, num_cuotas: v.num_cuotas || actuales.num_cuotas, fecha_inicio: v.fecha_inicio,
+            importe: v.importe_concedido, tipo_interes: v.tipo_interes, num_cuotas: numCuotas, fecha_inicio: v.fecha_inicio,
           }) });
         }
       }
@@ -184,9 +196,9 @@ export default function LecturaPrestamo({ propiedadId, archivo, posicion, onCerr
             </select>
           </Campo>
           {nuevo && (
-            <Campo etiqueta={t('cuenta_cargo', 'Cuenta de cargo *')}>
+            <Campo etiqueta={t('cuenta_cargo_opcional', 'Cuenta de cargo')}>
               <select value={cuentaId} onChange={(e) => setCuentaId(e.target.value)} className={CLASE_INPUT} disabled={Boolean(ocupado)}>
-                <option value="">{t('elige_cuenta', 'Elige la cuenta')}</option>
+                <option value="">{t('sin_cuenta', 'Sin cuenta (elegir después)')}</option>
                 {cuentas.map((c) => <option key={c.id} value={c.id}>{c.alias}{c.entidad_nombre ? ` · ${c.entidad_nombre}` : ''}{c.empresa_nombre ? ` · ${c.empresa_nombre}` : ''}</option>)}
               </select>
             </Campo>
@@ -195,6 +207,7 @@ export default function LecturaPrestamo({ propiedadId, archivo, posicion, onCerr
         {lectura && <Ayuda>{textoResumen}</Ayuda>}
 
         <AvisoError>{error}</AvisoError>
+        {faltan.length > 0 && <AvisoAtencion>{t('faltan_se_guarda', 'Falta: {f}. Se guarda igualmente; complétalo aquí abajo o después en Préstamos ▸ «Completar datos».').replace('{f}', faltan.join(', '))}</AvisoAtencion>}
         {lectura?.avisos?.map((a) => <AvisoAtencion key={a}>{a}</AvisoAtencion>)}
         {(ocupado === 'propio' || ocupado === 'auto') && !lectura && <Ayuda>{t('leyendo', 'Leyendo el documento…')}</Ayuda>}
         {/* Botones encima de la tabla de datos (04/11/2026, petición del usuario): se ven sin bajar. */}
@@ -204,7 +217,8 @@ export default function LecturaPrestamo({ propiedadId, archivo, posicion, onCerr
             {n ? `${t('aplicar', 'Aplicar')} (${n})` : t('aplicar', 'Aplicar')}
           </Button>
         </div>
-        {lectura && <ComparadorCampos campos={CAMPOS} leidos={leidos} actuales={actuales} eleccion={eleccion} t={t}
+        {/* conFaltan (02/12/2026): los datos no leídos salen debajo, con «Otro», para escribirlos a mano. */}
+        {lectura && <ComparadorCampos conFaltan campos={CAMPOS} leidos={leidos} actuales={actuales} eleccion={eleccion} t={t}
           onElegir={(c, cambio) => setEleccion((e) => ({ ...e, [c]: { ...e[c], ...cambio } }))} />}
       </div>
     </VentanaModal>

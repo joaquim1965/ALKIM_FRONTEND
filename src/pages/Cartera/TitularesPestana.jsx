@@ -27,7 +27,8 @@ const fecha = (v) => (v ? String(v).slice(0, 10) : '');
 // Cifras con punto de millares (NORMAS §9). La unidad va en la cabecera de la columna.
 const euros = (v) => (v == null || v === '' ? null : formatImporte(v, ''));
 const pct = (v) => formatPorcentaje(v) ?? '';
-const VACIA = { titular_id: '', porcentaje: '', tipo_derecho: 'PLENO_DOMINIO', finalidad: 'INVERSION', titulo_adquisicion: 'COMPRAVENTA', fecha_adquisicion: hoy(), precio_adquisicion: '', gastos_adquisicion: '', notas: '' };
+// Fecha de adquisición vacía (02/12/2026): proponer hoy dejaba la del alta en vez de la de la escritura.
+const VACIA = { titular_id: '', porcentaje: '', tipo_derecho: 'PLENO_DOMINIO', finalidad: 'INVERSION', titulo_adquisicion: 'COMPRAVENTA', fecha_adquisicion: '', precio_adquisicion: '', gastos_adquisicion: '', notas: '' };
 
 async function pedir(url, opciones = {}) {
   const r = await apiFetch(url, { ...opciones, headers: authHeaders() });

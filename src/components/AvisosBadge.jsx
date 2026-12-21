@@ -18,7 +18,7 @@ const INTERVALO_MS = 60 * 1000;
 
 const ICONOS = {
   error: <AlertCircle size={16} className="text-destructive-text" />,
-  aviso: <TriangleAlert size={16} className="text-warning" />,
+  aviso: <TriangleAlert size={16} />,
   info: <Info size={16} className="text-info" />,
 };
 

@@ -6,6 +6,13 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import { apiFetch, authHeaders } from '../../../services/api';
 import { formatSaldoConFecha } from '../../../utils/format';
 
+/** «2026-01-01…» → «1/1/2026». */
+const fechaCorta = (f) => {
+    if (!f) return '…';
+    const [a, m, d] = String(f).slice(0, 10).split('-');
+    return `${Number(d)}/${Number(m)}/${a}`;
+};
+
 const ExtractosLog = () => {
     const { t, tm } = useTmTr('ExtractosLog');
     const navigate = useNavigate();
@@ -99,6 +106,7 @@ const ExtractosLog = () => {
                                 <th className="px-5 py-4 text-[11px] font-black uppercase tracking-widest">{t('col_date')}</th>
                                 <th className="px-5 py-4 text-[11px] font-black uppercase tracking-widest">{t('col_account')}</th>
                                 <th className="px-5 py-4 text-[11px] font-black uppercase tracking-widest">{t('col_status')}</th>
+                                <th className="px-5 py-4 text-[11px] font-black uppercase tracking-widest">{t('col_period', 'Periodo')}</th>
                                 <th className="px-5 py-4 text-[11px] font-black uppercase tracking-widest">{t('col_transactions')}</th>
                                 <th className="px-5 py-4 text-[11px] font-black uppercase tracking-widest">{t('col_balance')}</th>
                                 <th className="px-5 py-4 text-[11px] font-black uppercase tracking-widest">{t('col_checks')}</th>
@@ -137,6 +145,15 @@ const ExtractosLog = () => {
                                             <span className="text-sm font-bold capitalize">{t(`status_${log.status}`, log.status)}</span>
                                         </div>
                                     </td>
+                                    {/* Periodo de los movimientos de la descarga (17/12/2026, petición del usuario): «1/1/2026 - 31/12/2026». */}
+                                    <td className="px-5 py-4 font-mono text-sm font-bold whitespace-nowrap select-text">
+                                        {log.fecha_desde || log.fecha_hasta ? (
+                                            <>
+                                                <div>{t('period_from', 'De')} {fechaCorta(log.fecha_desde)}</div>
+                                                <div>{t('period_to', 'a')} {fechaCorta(log.fecha_hasta)}</div>
+                                            </>
+                                        ) : '—'}
+                                    </td>
                                     <td className="px-5 py-4 text-center">
                                         <span className="text-base font-black">{log.importados || 0}</span>
                                         <span className="text-xs font-bold"> / {log.leidos || 0}</span>
@@ -163,11 +180,11 @@ const ExtractosLog = () => {
                                             {/* Anclaje: el extracto contra lo que ya teníamos. */}
                                             {log.anclaje_ok === null || log.anclaje_ok === undefined ? null : (
                                                 <span className={`flex items-center gap-1 text-[10px] font-bold uppercase tracking-widest
-                                                    ${log.anclaje_ok ? 'text-success' : 'text-warning'}`}
+                                                    ${log.anclaje_ok ? 'text-success' : ''}`}
                                                     title={log.anclaje_ok
                                                         ? t('anchor_ok_title')
                                                         : t('anchor_diff_title').replace('{n}', log.anclaje_diferencia)}>
-                                                    <Anchor size={12} /> {log.anclaje_ok ? t('anchored') : `${log.anclaje_diferencia} €`}
+                                                    <Anchor size={12} /> {log.anclaje_ok ? t('anchored') : `⚠ ${log.anclaje_diferencia} €`}
                                                 </span>
                                             )}
                                             {log.dias_ventana ? (

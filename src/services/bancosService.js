@@ -18,7 +18,6 @@ const request = async (endpoint, options = {}) => {
 
 const bancosService = {
     getDashboard: () => request('/bancos'),
-    getReconciliationData: () => request('/bancos/conciliacion'),
     getMovements: (filters = {}) => {
         const params = new URLSearchParams();
         Object.entries(filters).forEach(([key, value]) => {
@@ -30,10 +29,6 @@ const bancosService = {
     uploadMovements: (cuentaId, movements) => request('/bancos/import', {
         method: 'POST',
         body: JSON.stringify({ cuentaId, movements }),
-    }),
-    matchMovements: (movementId, relatedType, relatedId) => request('/bancos/match', {
-        method: 'POST',
-        body: JSON.stringify({ movementId, relatedType, relatedId }),
     }),
 };
 

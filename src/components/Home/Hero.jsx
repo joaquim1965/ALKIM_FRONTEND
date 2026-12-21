@@ -52,7 +52,7 @@ const HeroSection = () => {
       {/* Features Grid */}
       <div className="grid grid-cols-1 md:grid-cols-4 gap-8 w-full max-w-6xl animate-in fade-in slide-in-from-bottom-8 duration-1000 delay-500">
         <FeatureCard
-          icon={<Zap className="text-warning" />}
+          icon={<Zap />}
           title="Alta Velocidad"
           desc="Optimizado para respuestas instantáneas y carga rápida."
         />

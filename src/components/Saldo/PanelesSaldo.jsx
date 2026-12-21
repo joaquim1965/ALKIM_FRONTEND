@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { useParamUrl } from '../../hooks/useParamUrl';
 import { useNavigate } from 'react-router-dom';
 import { useTmTr } from '../../contexts/TmTrContext';
 import situacionService from '../../services/situacionService';
@@ -6,6 +7,42 @@ import useEmpresaActiva, { esDeLaEmpresa } from '../../hooks/useEmpresaActiva';
 import PanelSaldo from './PanelSaldo';
 import EditorGrupos from './EditorGrupos';
 import VentanaConfigSaldo from './VentanaConfigSaldo';
+import { sonidosHabilitados } from '../../hooks/useMenuSpeech';
+
+/**
+ * Aviso de voz de las cuentas en negativo (13/12/2026, petición del usuario): al abrir el
+ * panel, una vez por sesión del navegador (y otra vez si cambia la lista). Respeta el
+ * altavoz de la barra superior. Si Chrome no deja hablar todavía (página recién cargada sin
+ * ningún clic), se dice al primer clic o tecla.
+ */
+const LLAVE_DICHO = 'saldo-negativo-dicho';
+const enEuros = (n) => new Intl.NumberFormat('es-ES', { maximumFractionDigits: 0, useGrouping: 'always' }).format(Math.abs(n));
+function avisarNegativasPorVoz(negativas, t) {
+  if (!negativas.length || !('speechSynthesis' in window) || !sonidosHabilitados()) return;
+  const firma = negativas.map((c) => c.clave).sort().join('|');
+  try { if (window.sessionStorage.getItem(LLAVE_DICHO) === firma) return; } catch { /* sin almacén */ }
+  const frase = `${t('voz_atencion', 'Atención')}. ${negativas
+    .map((c) => `${c.clave} ${t('saldo_negativo', 'saldo negativo')}, ${t('menos', 'menos')} ${enEuros(c.saldo)} euros`)
+    .join('. ')}.`;
+  const decir = () => {
+    try {
+      const u = new SpeechSynthesisUtterance(frase);
+      u.lang = document.documentElement.lang || 'es-ES';
+      u.rate = 0.95;
+      u.onerror = (e) => {
+        // Sin interacción previa Chrome contesta «not-allowed»: se espera al primer gesto.
+        if (e?.error === 'not-allowed') {
+          const alGesto = () => { window.removeEventListener('pointerdown', alGesto); window.removeEventListener('keydown', alGesto); decir(); };
+          window.addEventListener('pointerdown', alGesto, { once: true });
+          window.addEventListener('keydown', alGesto, { once: true });
+        }
+      };
+      u.onstart = () => { try { window.sessionStorage.setItem(LLAVE_DICHO, firma); } catch { /* nada */ } };
+      window.speechSynthesis.speak(u);
+    } catch { /* la voz nunca tumba el panel */ }
+  };
+  window.setTimeout(decir, 600);
+}
 
 /**
  * El panel de Saldo (26/08/2026).
@@ -19,7 +56,7 @@ export default function PanelesSaldo() {
   const { t } = useTmTr('Saldo');
   const navegar = useNavigate();
   const [datos, setDatos] = useState(null);
-  const [vista, setVista] = useState('saldo');
+  const [vista, setVista] = useParamUrl('sub_saldo', 'saldo');   // en la dirección: F5 vuelve a ella (08/12/2026)
   const [cargando, setCargando] = useState(true);
   const [error, setError] = useState('');
   const [config, setConfig] = useState(false);
@@ -57,6 +94,17 @@ export default function PanelesSaldo() {
   // directo al editor de Grupos para colocarlas (11/09/2026).
   const sueltas = datosVista?.sueltas || [];
 
+  // Voz de las cuentas en negativo, una vez por sesión (ver arriba).
+  const firmaNegativas = (datosVista?.grupos || []).flatMap((g) => g.cuentas)
+    .filter((c) => c.activa && c.saldo != null && Number(c.saldo) < 0)
+    .map((c) => c.clave).sort().join('|');
+  useEffect(() => {
+    if (!firmaNegativas) return;
+    const negativas = (datosVista?.grupos || []).flatMap((g) => g.cuentas)
+      .filter((c) => c.activa && c.saldo != null && Number(c.saldo) < 0);
+    avisarNegativasPorVoz(negativas, t);
+  }, [firmaNegativas]); // eslint-disable-line react-hooks/exhaustive-deps
+
   /**
    * Sin dependencias, y es importante.
    *
@@ -81,6 +129,22 @@ export default function PanelesSaldo() {
   }, []);
 
   useEffect(() => { cargar(); }, [cargar]);
+
+  // Saldos al día tras cada descarga (13/12/2026, petición del usuario): el popup de descargas
+  // avisa cada vez que termina un banco y al acabar la tanda, y aquí se vuelven a pedir sin
+  // vaciar la pantalla. También al volver a la pestaña, por si se descargó desde otro sitio.
+  useEffect(() => {
+    const recargar = async () => {
+      try { setDatos(await situacionService.getSituacion()); } catch { /* se queda lo que había */ }
+    };
+    const alVolver = () => { if (document.visibilityState === 'visible') recargar(); };
+    window.addEventListener('descargas-actualizadas', recargar);
+    document.addEventListener('visibilitychange', alVolver);
+    return () => {
+      window.removeEventListener('descargas-actualizadas', recargar);
+      document.removeEventListener('visibilitychange', alVolver);
+    };
+  }, []);
 
   const guardar = async (nueva) => {
     setGuardando(true);
@@ -115,14 +179,16 @@ export default function PanelesSaldo() {
     setRecado('');
     try {
       const respuesta = await situacionService.actualizarAtrasadas();
+      // Las descargas van por la tanda, sin navegador, y se siguen en el popup global
+      // (13/12/2026): se le avisa para que no espere a su próxima consulta.
+      if (respuesta.lanzadas?.length) window.dispatchEvent(new CustomEvent('descargas-lanzadas'));
+      // La lista de cuentas lanzadas ya no se escribe aquí (13/12/2026): se quedaba fija con
+      // las del principio mientras la tanda avanzaba. El avance lo enseña el popup.
       const partes = [];
-      if (respuesta.lanzadas?.length) {
-        partes.push(`${t('lanzadas')}: ${respuesta.lanzadas.join(', ')}`);
-      }
       if (respuesta.pendientes?.length) {
         partes.push(`${respuesta.pendientes.map((p) => p.clave).join(', ')} ${t('piden_codigo')}`);
       }
-      setRecado(partes.join(' · ') || t('nada_que_actualizar'));
+      setRecado(respuesta.lanzadas?.length ? partes.join(' · ') : (partes.join(' · ') || t('nada_que_actualizar')));
     } catch (fallo) {
       setRecado(fallo.message);
     } finally {
@@ -149,7 +215,8 @@ export default function PanelesSaldo() {
         </p>
       )}
 
-      <div className="w-[340px] max-w-full">
+      {/* id: el popup global de descargas se coloca encima de este panel (13/12/2026). */}
+      <div id="ancla-descargas" className="w-[340px] max-w-full">
         <PanelSaldo
           datos={datosVista} t={t} cargando={cargando} error={error}
           vista={vista} onVista={setVista}
@@ -167,7 +234,7 @@ export default function PanelesSaldo() {
 
       {config && datos?.config && (
         <VentanaConfigSaldo
-          config={datos.config} t={t} guardando={guardando}
+          config={datos.config} cuentas={todasLasCuentas} t={t} guardando={guardando}
           onCerrar={() => setConfig(false)} onGuardar={guardar}
         />
       )}

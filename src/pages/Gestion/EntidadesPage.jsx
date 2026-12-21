@@ -13,8 +13,11 @@
  * DATABASE/MIGRATIONS/2026.10.01b - textos entidades.sql
  */
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Building2, Plus, Users, Trash2, Pencil, FileText } from 'lucide-react';
+import { Building2, Plus, Users, Trash2, Pencil, FileText, Lock } from 'lucide-react';
+import { useStore } from '../../hooks/useStore';
+import { useSearchParams } from 'react-router-dom';
 import Button from '../../components/UI/Button';
+import Toggle from '../../components/UI/Toggle';
 import DataTable from '../../components/UI/DataTable';
 import Tooltip from '../../components/UI/Tooltip';
 import { apiFetch, authHeaders } from '../../services/api';
@@ -29,6 +32,10 @@ import { formatPorcentaje } from '../../utils/format';
 import CampoFecha from '../../components/UI/CampoFecha';
 
 const TIPOS = ['PERSONAL', 'CB', 'SC', 'SL', 'SA'];
+// Grupos de documentos con pestaña propia (02/12/2026): migraciones 2026.12.02d y 2026.12.02e.
+const GRUPO_MARKETING = 'MARKETING';
+const GRUPO_PLANTILLAS = 'ENTIDAD_PLANTILLAS';
+const GRUPO_MULTIMEDIA = 'ENTIDAD_MULTIMEDIA';
 // Orden de la lista: por forma (persona, CB, SC, SL, SA) y, dentro, por nombre (03/10/2026).
 const ordenForma = (a, b) => (TIPOS.indexOf(a.tipo) - TIPOS.indexOf(b.tipo)) || String(a.nombre).localeCompare(String(b.nombre), 'es');
 const REGIMEN_FISCAL = ['IRPF', 'ATRIBUCION', 'IS'];
@@ -44,6 +51,7 @@ const VACIA = {
   // 04/10/2026: persona física, contacto y sociedad
   tipo_documento: '', fecha_caducidad_doc: '', fecha_nacimiento: '', nacionalidad: 'ES',
   email: '', telefono: '', epigrafe_iae: '', datos_registrales: '',
+  confidencial: false,   // 15/12/2026: solo la ve y la marca un sysadmin
 };
 const REGIMEN_DE = {
   PERSONAL: ['IRPF', 'NO_SUJETO'], CB: ['ATRIBUCION', 'GENERAL'], SC: ['ATRIBUCION', 'GENERAL'],
@@ -79,6 +87,8 @@ export default function EntidadesPage() {
   const [aviso, setAviso] = useState('');
   const [modal, setModal] = useState(null);          // { tipo: 'ficha', entidad } | { tipo: 'socios', entidad }
   const [form, setForm] = useState(VACIA);
+  // Entidades confidenciales (15/12/2026, petición del usuario): solo las ve y las marca un sysadmin (rol 4).
+  const esSysadmin = Number(useStore((st) => st.user)?.rol) === 4;
   const [socios, setSocios] = useState([]);
   const [formSocio, setFormSocio] = useState(null);
   // Error al borrar (03/10/2026): se pinta dentro del panel, junto a la tabla,
@@ -103,11 +113,21 @@ export default function EntidadesPage() {
     finally { setCargando(false); }
   }, []);
   useEffect(() => { cargar(); }, [cargar]);
+  // F5 (08/12/2026): si la dirección lleva una ficha (?id=…&pestana=…), se vuelve a abrir al cargar la lista.
+  const [params] = useSearchParams();
+  const reabierta = useRef(false);
+  useEffect(() => {
+    if (reabierta.current || !entidades.length) return;
+    reabierta.current = true;
+    const id = Number(params.get('id'));
+    const e = id ? entidades.find((x) => Number(x.id) === id) : null;
+    if (e) abrirFicha(e, params.get('pestana') || 'datos');
+  }, [entidades]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const abrirFicha = (entidad = null, pestana = 'datos') => {
     setError(''); setAviso('');
     setForm(entidad
-      ? Object.fromEntries(Object.keys(VACIA).map((k) => [k, k.startsWith('fecha') ? fecha(entidad[k]) : (entidad[k] ?? '')]))
+      ? Object.fromEntries(Object.keys(VACIA).map((k) => [k, k === 'confidencial' ? Number(entidad.confidencial) === 1 : (k.startsWith('fecha') ? fecha(entidad[k]) : (entidad[k] ?? ''))]))
       : VACIA);
     setPendientes(new Set());
     setModal({ tipo: 'ficha', entidad, pestana });
@@ -129,8 +149,10 @@ export default function EntidadesPage() {
     setGuardando(true); setError('');
     try {
       const edita = Boolean(modal.entidad);
+      const cuerpo = { ...form, nombre: form.nombre.trim() };
+      if (!esSysadmin) delete cuerpo.confidencial;   // el backend también lo ignora
       const b = await pedir(edita ? `/companies/${modal.entidad.id}` : '/companies', {
-        method: edita ? 'PUT' : 'POST', body: JSON.stringify({ ...form, nombre: form.nombre.trim() }),
+        method: edita ? 'PUT' : 'POST', body: JSON.stringify(cuerpo),
       });
       if (b.avisos?.length) setAviso(b.avisos.join(' '));
       setPendientes(new Set());
@@ -185,7 +207,12 @@ export default function EntidadesPage() {
   );
 
   const columnas = [
-    { id: 'nombre', label: t('col_entidad', 'Entidad'), sortField: 'nombre', render: (x) => <span className="text-sm font-black tracking-tight">{x.nombre}</span> },
+    { id: 'nombre', label: t('col_entidad', 'Entidad'), sortField: 'nombre', render: (x) => (
+      <span className="inline-flex items-center gap-1.5 text-sm font-black tracking-tight">
+        {x.nombre}
+        {Number(x.confidencial) === 1 && <Lock size={13} className="shrink-0" aria-label={t('confidencial', 'Confidencial')}><title>{t('confidencial_hint', 'Solo la ven los sysadmin. Para el resto de usuarios no existe.')}</title></Lock>}
+      </span>
+    ) },
     { id: 'tipo', label: t('col_tipo', 'Tipo'), sortField: 'tipo', render: (x) => etiquetaTipo(x.tipo) },
     { id: 'nif', label: t('col_nif', 'NIF'), sortField: 'nif', render: (x) => (x.nif ? <span className="font-mono text-xs">{x.nif}</span> : <SinDato />) },
     { id: 'regimen_fiscal', label: t('col_regimen', 'Régimen'), sortField: 'regimen_fiscal', render: (x) => t(`regimen_${String(x.regimen_fiscal || '').toLowerCase()}`, x.regimen_fiscal) },
@@ -242,6 +269,7 @@ export default function EntidadesPage() {
           ancho="max-w-4xl"
           key={modal.vez || 0}
           inicial={modal.pestana}
+          urlId={modal.entidad?.id}
           guardado={Boolean(modal.entidad)}
           onCerrar={() => {
             if (guardando) return;
@@ -268,6 +296,13 @@ export default function EntidadesPage() {
                   <Campo etiqueta={esPF ? t('nombre_completo', 'Nombre y apellidos (como en el documento)') : t('razon_social_pj', 'Razón social')}><input value={form.razon_social} maxLength={200} onChange={(e) => setForm((f) => ({ ...f, razon_social: e.target.value }))} className={CLASE_INPUT + marca('razon_social')} /></Campo>
                 </div>
                 {!esPF && <Campo etiqueta={t('nif_pj', 'NIF')}><input value={form.nif} maxLength={20} onChange={(e) => setForm((f) => ({ ...f, nif: e.target.value.toUpperCase() }))} className={`${CLASE_INPUT} font-mono`} /></Campo>}
+                {esSysadmin && (
+                  <div className="sm:col-span-2 space-y-1">
+                    <Toggle checked={Boolean(form.confidencial)} onChange={(si) => setForm((f) => ({ ...f, confidencial: si }))}
+                      label={<span className="flex items-center gap-1.5"><Lock size={14} />{t('confidencial', 'Confidencial')}</span>} />
+                    <p className="ml-1 text-xs font-bold select-text">{t('confidencial_hint', 'Solo la ven los sysadmin. Para el resto de usuarios no existe.')}</p>
+                  </div>
+                )}
               </fieldset>
 
               {esPF && (
@@ -346,6 +381,8 @@ export default function EntidadesPage() {
                 <DocumentosObjeto
                   tabla="m_company" id={modal.entidad.id} soloLectura={!puedeEditar(modal.entidad)}
                   ficha={form}
+                  // Marketing (02/12/2026) tiene su pestaña en las entidades que no son personas.
+                  {...(modal.entidad.tipo !== 'PERSONAL' ? { excluirGrupo: [GRUPO_PLANTILLAS, GRUPO_MULTIMEDIA, GRUPO_MARKETING], avisoExcluido: t('grupos_en_pestanas', 'Las plantillas, el material multimedia y el de marketing están en sus pestañas.') } : {})}
                   // Los datos elegidos del DNI van al formulario y a la pestaña
                   // Datos; se guardan con «Guardar» (decidido con el usuario).
                   onDatosDocumento={(cambios) => {
@@ -369,6 +406,15 @@ export default function EntidadesPage() {
                   }}
                 />
               ) },
+            // Pestañas Plantillas, Multimedia y Marketing (02/12/2026, petición del usuario). Solo empresas y CB, no personas.
+            ...(modal.entidad && modal.entidad.tipo !== 'PERSONAL' ? [
+              [GRUPO_PLANTILLAS, 'plantillas', t('pestana_plantillas', 'Plantillas')],
+              [GRUPO_MULTIMEDIA, 'multimedia', t('pestana_multimedia', 'Multimedia')],
+              [GRUPO_MARKETING, 'marketing', t('pestana_marketing', 'Marketing')],
+            ].map(([grupo, id, etiqueta]) => ({
+              id, etiqueta, requiereGuardado: true,
+              contenido: <DocumentosObjeto tabla="m_company" id={modal.entidad.id} soloLectura={!puedeEditar(modal.entidad)} grupo={grupo} />,
+            })) : []),
           ]}
         />
       )}

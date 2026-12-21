@@ -10,6 +10,11 @@ import PanelesSaldo from '../components/Saldo/PanelesSaldo';
  * vacía. Ahora lleva los tres paneles de Saldo, Gastos e Ingresos: de un
  * vistazo, cómo están las cuentas. Los demás paneles —vencimientos, por
  * conciliar, avisos— caben aquí sin mover nada de lo que ya está.
+ *
+ * El botón «Probar popup de descargas» (tanda simulada) se quitó el 13/12/2026 a
+ * petición del usuario: el popup se prueba con el botón ⟳ del panel de Saldo, que
+ * descarga de verdad y sin navegador. La ruta POST /crawler/schedule/run/simular
+ * sigue en el backend por si hace falta volver a probarlo sin bancos.
  */
 const Consola = () => {
   const { t } = useTmTr('Saldo');

@@ -34,6 +34,27 @@ export const ExtractosLogTranslations = {
     catalan: "Estat",
     french: "Statut"
   },
+  col_period: {
+    label: "Columna periodo de los movimientos de la descarga",
+    spanish: "Periodo",
+    english: "Period",
+    catalan: "Període",
+    french: "Période"
+  },
+  period_from: {
+    label: "Periodo: primera fila («De 1/1/2026»)",
+    spanish: "De",
+    english: "From",
+    catalan: "De",
+    french: "Du"
+  },
+  period_to: {
+    label: "Periodo: segunda fila («a 31/12/2026»)",
+    spanish: "a",
+    english: "to",
+    catalan: "a",
+    french: "au"
+  },
   col_transactions: {
     label: "Columna transacciones",
     spanish: "Mov.",

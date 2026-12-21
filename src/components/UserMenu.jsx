@@ -87,7 +87,7 @@ const UserMenu = () => {
             </button>
 
             {isOpen && (
-                <div className="absolute right-0 mt-2 w-52 shadow-lg shadow-shadow z-50 rounded-md">
+                <div className="absolute right-0 mt-2 w-max max-w-[calc(100vw-1.5rem)] shadow-lg shadow-shadow z-50 rounded-md">
                     <Menu items={menuItems} />
                 </div>
             )}

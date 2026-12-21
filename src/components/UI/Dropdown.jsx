@@ -109,11 +109,12 @@ export function DropdownRaw({
               <button key={option.value} type="button" onClick={() => handleSelect(option)}
                 disabled={option.disabled} className={itemClasses}
                 role="menuitem" aria-selected={isSelected}
+                data-speech-label={typeof option.label === 'string' ? option.label : undefined}
                 onKeyDown={(e) => {
                   if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); handleSelect(option); }
                 }}>
                 {option.icon && <span className="flex-shrink-0">{option.icon}</span>}
-                <span className="flex-1">{option.label}</span>
+                <span className="flex-1 whitespace-nowrap">{option.label}</span>
                 {isSelected && <span className="text-xs">✓</span>}
               </button>
             );

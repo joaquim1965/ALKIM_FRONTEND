@@ -16,6 +16,7 @@ import { DeleteConfirmPopover } from '../UI/DeleteConfirmPopover';
 import { SqlTabGroup } from './SqlTabGroup';
 import { Input } from '../UI/Input';
 import { calculateSmartPosition } from '../../utils/uiUtils';
+import VentanaCarga from '../UI/VentanaCarga';
 
 export function TableExplorer({ onInsertText, onExecuteQuery, onEditTable, onInsertTable, onSetText, activeTable }) {
   const { t } = useTmTr('SqlConsole');
@@ -45,16 +46,12 @@ export function TableExplorer({ onInsertText, onExecuteQuery, onEditTable, onIns
     tableName: null,
   });
 
-  const fileInputRef = useRef(null);
+  // Importar Excel (15/12/2026, petición del usuario): popup donde se arrastra o se elige el archivo.
+  const [importarEn, setImportarEn] = useState(null);   // tabla en la que se importa
   const contextMenuRef = useRef(null);
 
-  const handleImportExcel = async (e) => {
-    const file = e.target.files[0];
-    const tableName = contextMenu.itemName;
+  const handleImportExcel = async (file, tableName) => {
     if (!file || !tableName) return;
-
-    // Reset para poder volver a seleccionar el mismo archivo si es necesario
-    e.target.value = '';
 
     const reader = new FileReader();
     reader.onload = async (evt) => {
@@ -818,14 +815,14 @@ export function TableExplorer({ onInsertText, onExecuteQuery, onEditTable, onIns
         contextMenu.visible && (
           <div
             ref={contextMenuRef}
-            className="fixed z-50 bg-surface1 border border-border shadow-lg rounded py-1 min-w-[160px]"
+            className="fixed z-50 bg-surface1 border border-border shadow-lg rounded py-1 w-max max-w-[calc(100vw-1.5rem)]"
             style={{ top: contextMenu.y, left: contextMenu.x }}
             onClick={(e) => e.stopPropagation()}
           >
             {contextMenu.itemType === 'table' && (
               <>
                 <button
-                  className="w-full text-left px-4 py-2 text-sm text-on-surface1 hover:bg-surface-hover hover:text-on-surface-hover transition-colors"
+                  data-speech-only className="w-full text-left px-4 py-2 text-sm text-on-surface1 hover:bg-surface-hover hover:text-on-surface-hover transition-colors"
                   onClick={() => {
                     if (onExecuteQuery) {
                       onExecuteQuery(`SELECT * FROM \`${contextMenu.itemName}\``);
@@ -836,7 +833,7 @@ export function TableExplorer({ onInsertText, onExecuteQuery, onEditTable, onIns
                   {t(translations.viewTable) || 'Ver la tabla'}
                 </button>
                 <button
-                  className="w-full text-left px-4 py-2 text-sm text-on-surface1 hover:bg-surface-hover hover:text-on-surface-hover transition-colors"
+                  data-speech-only className="w-full text-left px-4 py-2 text-sm text-on-surface1 hover:bg-surface-hover hover:text-on-surface-hover transition-colors"
                   onClick={() => {
                     if (onExecuteQuery) {
                       onExecuteQuery(`SELECT * FROM \`${contextMenu.itemName}\` LIMIT 100`);
@@ -847,7 +844,7 @@ export function TableExplorer({ onInsertText, onExecuteQuery, onEditTable, onIns
                   {t(translations.view100Rows) || 'Ver 100 filas'}
                 </button>
                 <button
-                  className="w-full text-left px-4 py-2 text-sm text-on-surface1 hover:bg-surface-hover hover:text-on-surface-hover transition-colors"
+                  data-speech-only className="w-full text-left px-4 py-2 text-sm text-on-surface1 hover:bg-surface-hover hover:text-on-surface-hover transition-colors"
                   onClick={async () => {
                     const tableName = contextMenu.itemName;
                     setContextMenu(prev => ({ ...prev, visible: false }));
@@ -875,11 +872,10 @@ export function TableExplorer({ onInsertText, onExecuteQuery, onEditTable, onIns
                 </button>
                 <div className="border-t border-border my-1" />
                 <button
-                  className="w-full text-left px-4 py-2 text-sm text-on-surface1 hover:bg-surface-hover hover:text-on-surface-hover transition-colors flex items-center gap-2"
+                  data-speech-only className="w-full text-left px-4 py-2 text-sm text-on-surface1 hover:bg-surface-hover hover:text-on-surface-hover transition-colors flex items-center gap-2"
                   onClick={() => {
-                    if (fileInputRef.current) {
-                      fileInputRef.current.click();
-                    }
+                    setImportarEn(contextMenu.itemName);
+                    setContextMenu((prev) => ({ ...prev, visible: false }));
                   }}
                 >
                   <Upload size={14} />
@@ -898,7 +894,7 @@ export function TableExplorer({ onInsertText, onExecuteQuery, onEditTable, onIns
 
                 {/* Eliminar columna */}
                 <button
-                  className="w-full text-left px-4 py-2 text-sm text-on-surface1 hover:bg-surface-hover hover:text-on-surface-hover transition-colors flex items-center gap-2"
+                  data-speech-only className="w-full text-left px-4 py-2 text-sm text-on-surface1 hover:bg-surface-hover hover:text-on-surface-hover transition-colors flex items-center gap-2"
                   onClick={() => {
                     const sql = `ALTER TABLE \`${contextMenu.tableName}\` DROP COLUMN \`${contextMenu.itemName}\`;`;
                     setContextMenu(prev => ({ ...prev, visible: false }));
@@ -912,7 +908,7 @@ export function TableExplorer({ onInsertText, onExecuteQuery, onEditTable, onIns
                 {/* Eliminar Primary Key */}
                 {contextMenu.column.key === 'PRI' && !contextMenu.column.foreignKey && (
                   <button
-                    className="w-full text-left px-4 py-2 text-sm text-warning hover:bg-warning hover:text-on-warning transition-colors flex items-center gap-2"
+                    data-speech-only className="w-full text-left px-4 py-2 text-sm hover:bg-warning hover:text-on-warning transition-colors flex items-center gap-2"
                     onClick={() => {
                       const sql = `ALTER TABLE \`${contextMenu.tableName}\` DROP PRIMARY KEY;`;
                       setContextMenu(prev => ({ ...prev, visible: false }));
@@ -927,7 +923,7 @@ export function TableExplorer({ onInsertText, onExecuteQuery, onEditTable, onIns
                 {/* Eliminar Foreign Key */}
                 {contextMenu.column.foreignKey && (
                   <button
-                    className="w-full text-left px-4 py-2 text-sm text-warning hover:bg-warning hover:text-on-warning transition-colors flex items-center gap-2"
+                    data-speech-only className="w-full text-left px-4 py-2 text-sm hover:bg-warning hover:text-on-warning transition-colors flex items-center gap-2"
                     onClick={async () => {
                       const tbl = contextMenu.tableName;
                       const col = contextMenu.itemName;
@@ -958,7 +954,7 @@ export function TableExplorer({ onInsertText, onExecuteQuery, onEditTable, onIns
                 {/* Eliminar Unique Key */}
                 {contextMenu.column.key === 'UNI' && !contextMenu.column.foreignKey && (
                   <button
-                    className="w-full text-left px-4 py-2 text-sm text-warning hover:bg-warning hover:text-on-warning transition-colors flex items-center gap-2"
+                    data-speech-only className="w-full text-left px-4 py-2 text-sm hover:bg-warning hover:text-on-warning transition-colors flex items-center gap-2"
                     onClick={async () => {
                       const tbl = contextMenu.tableName;
                       const col = contextMenu.itemName;
@@ -994,7 +990,7 @@ export function TableExplorer({ onInsertText, onExecuteQuery, onEditTable, onIns
                 </div>
 
                 <button
-                  className="w-full text-left px-4 py-2 text-sm text-on-surface1 hover:bg-surface-hover hover:text-on-surface-hover transition-colors"
+                  data-speech-only className="w-full text-left px-4 py-2 text-sm text-on-surface1 hover:bg-surface-hover hover:text-on-surface-hover transition-colors"
                   onClick={() => {
                     if (onExecuteQuery) {
                       onExecuteQuery(`SELECT * FROM \`${contextMenu.itemName}\``);
@@ -1005,7 +1001,7 @@ export function TableExplorer({ onInsertText, onExecuteQuery, onEditTable, onIns
                   {t(translations.viewTable) || 'Ver datos'}
                 </button>
                 <button
-                  className="w-full text-left px-4 py-2 text-sm text-on-surface1 hover:bg-surface-hover hover:text-on-surface-hover transition-colors"
+                  data-speech-only className="w-full text-left px-4 py-2 text-sm text-on-surface1 hover:bg-surface-hover hover:text-on-surface-hover transition-colors"
                   onClick={() => {
                     if (onExecuteQuery) {
                       onExecuteQuery(`SELECT * FROM \`${contextMenu.itemName}\` LIMIT 100`);
@@ -1018,7 +1014,7 @@ export function TableExplorer({ onInsertText, onExecuteQuery, onEditTable, onIns
 
                 {/* Ver estructura */}
                 <button
-                  className="w-full text-left px-4 py-2 text-sm text-on-surface1 hover:bg-surface-hover hover:text-on-surface-hover transition-colors"
+                  data-speech-only className="w-full text-left px-4 py-2 text-sm text-on-surface1 hover:bg-surface-hover hover:text-on-surface-hover transition-colors"
                   onClick={async () => {
                     const name = contextMenu.itemName;
                     setContextMenu(prev => ({ ...prev, visible: false }));
@@ -1046,7 +1042,7 @@ export function TableExplorer({ onInsertText, onExecuteQuery, onEditTable, onIns
 
                 {/* Eliminar vista */}
                 <button
-                  className="w-full text-left px-4 py-2 text-sm text-on-surface1 hover:bg-surface-hover hover:text-on-surface-hover transition-colors font-medium"
+                  data-speech-only className="w-full text-left px-4 py-2 text-sm text-on-surface1 hover:bg-surface-hover hover:text-on-surface-hover transition-colors font-medium"
                   onClick={(e) => {
                     e.stopPropagation();
                     const rect = e.currentTarget.getBoundingClientRect();
@@ -1065,7 +1061,7 @@ export function TableExplorer({ onInsertText, onExecuteQuery, onEditTable, onIns
             {/* Opciones exclusivas de TRIGGER */}
             {contextMenu.itemType === 'trigger' && (
               <button
-                className="w-full text-left px-4 py-2 text-sm text-on-surface1 hover:bg-surface-hover hover:text-on-surface-hover transition-colors font-medium flex items-center gap-2"
+                data-speech-only className="w-full text-left px-4 py-2 text-sm text-on-surface1 hover:bg-surface-hover hover:text-on-surface-hover transition-colors font-medium flex items-center gap-2"
                 onClick={(e) => {
                   e.stopPropagation();
                   const rect = e.currentTarget.getBoundingClientRect();
@@ -1083,14 +1079,10 @@ export function TableExplorer({ onInsertText, onExecuteQuery, onEditTable, onIns
           </div>
         )
       }
-      {/* Hidden file input for Excel import */}
-      <input
-        type="file"
-        ref={fileInputRef}
-        className="hidden"
-        accept=".xlsx, .xls"
-        onChange={handleImportExcel}
-      />
+      {importarEn && (
+        <VentanaCarga titulo={`${t(translations.importExcel) || 'Importar Excel'} · ${importarEn}`} accept=".xlsx, .xls"
+          textoPrincipal="Arrastra aquí el Excel" onCargar={(f) => handleImportExcel(f, importarEn)} onCerrar={() => setImportarEn(null)} />
+      )}
 
       {/* Popover Inteligente de Borrado (Vistas y Triggers) */}
       {deleteConfirmTarget && deleteConfirmData && (

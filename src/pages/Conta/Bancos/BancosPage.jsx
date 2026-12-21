@@ -47,7 +47,7 @@ const BancosPage = () => {
 
             {/* Contenedor Principal con Tabs */}
             <div className="flex-1 bg-surface1/30 border border-border rounded-2xl overflow-hidden shadow-sm flex flex-col p-1">
-                <Tabs tabs={tabs} defaultTab="contactos" className="h-full" />
+                <Tabs tabs={tabs} defaultTab="contactos" className="h-full" urlParam="tab" />
             </div>
         </div>
     );

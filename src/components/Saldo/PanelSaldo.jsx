@@ -104,7 +104,7 @@ export default function PanelSaldo({
       {/* Las dos fechas: la de la cuenta más desactualizada y la de hoy. */}
       <div className="flex gap-3 border-b-2 border-border px-3 pb-2 font-mono text-xs font-bold">
         <span className="text-on-surface2">
-          {t('fecha')}:<b className={atrasadas.length ? 'text-warning-border' : 'text-on-surface1'}>
+          {t('fecha')}:<b className="text-on-surface1">{atrasadas.length ? '⚠ ' : ''}
             {fechaCorta(masVieja?.visto, meses)}</b>
         </span>
         <span className="text-on-surface2">
@@ -135,6 +135,32 @@ export default function PanelSaldo({
         {!error && !cargando && !todas.length && (
           <p className="p-6 text-center text-sm text-on-surface2">{t('sin_cuentas')}</p>
         )}
+
+        {/* Cuentas en negativo, lo primero (13/12/2026, petición del usuario): urgente meter
+            dinero. Salen aquí arriba y además siguen en su grupo (los totales del grupo no cambian). */}
+        {(() => {
+          const negativas = todas.filter((c) => c.activa && c.saldo != null && Number(c.saldo) < 0);
+          if (!negativas.length) return null;
+          const total = negativas.reduce((suma, c) => suma + Number(c.saldo), 0);
+          return (
+            <div role="region" aria-label={t('en_negativo', 'En negativo')}>
+              <div className="sticky top-0 z-10 mt-1 flex items-center gap-2 border-y-2 border-destructive-border bg-surface2 px-1 py-1">
+                <span className="parpadeo-urgente text-xs font-black uppercase tracking-widest text-destructive-text">
+                  ⚠ {t('en_negativo', 'En negativo')}
+                </span>
+                <span className="text-[10px] font-bold text-on-surface2">{negativas.length}</span>
+                <span className="ml-auto font-mono text-sm font-black">{eur(total)}</span>
+              </div>
+              {negativas.map((cuenta) => (
+                <FilaCuenta
+                  key={`neg-${cuenta.clave}`} cuenta={cuenta} vista={vista} t={t}
+                  limites={limites} techo={techo} hoy={hoy} diasAtraso={diasAtraso}
+                  onCuenta={onCuenta}
+                />
+              ))}
+            </div>
+          );
+        })()}
 
         {grupos.map((grupo) => {
           const suyas = grupo.cuentas.filter((c) => c.activa || config?.mostrar_desactivadas);
@@ -197,11 +223,13 @@ function FilaCuenta({ cuenta, vista, t, limites, techo, hoy, diasAtraso, onCuent
     : (vista === 'saldo' ? anchoDe(valor, limites, techo)
       : Math.max(valor ? 3 : 0, (valor / techo) * 100));
   const cuantos = dias(cuenta.visto, hoy);
+  // En cualquier vista (Saldo, Gastos, Ingresos): un saldo por debajo de cero es urgente.
+  const negativo = cuenta.saldo != null && Number(cuenta.saldo) < 0;
 
   return (
     <button
       type="button" onClick={() => onCuenta && onCuenta(cuenta)}
-      title={`${cuenta.clave} · ${valor == null ? t('sin_datos') : eurExacto(valor, cuenta.moneda)}${
+      title={`${negativo ? `⚠ ${t('saldo_negativo', 'saldo negativo')} · ` : ''}${cuenta.clave} · ${valor == null ? t('sin_datos') : eurExacto(valor, cuenta.moneda)}${
         cuantos != null ? ` · ${cuantos} d` : ''}`}
       className={`grid w-full grid-cols-[minmax(84px,104px)_1fr_74px] items-center gap-2 rounded px-1 py-0.5 text-left transition-colors hover:bg-surface2 hover:text-on-surface2 ${
         // La fila entera con el color de su contador (■ rojo, ▲ ámbar, ● verde,
@@ -209,8 +237,14 @@ function FilaCuenta({ cuenta, vista, t, limites, techo, hoy, diasAtraso, onCuent
         // (26/09/2026). Solo en Saldo: en Gastos e Ingresos no hay zonas.
         vista === 'saldo' && valor != null ? COLOR[zona.clase].zona : ''}`}
     >
-      <span className={`truncate text-xs font-black ${vieja ? 'text-warning-border' : ''}`}>
-        {cuenta.clave}{vieja ? ' ⟳' : ''}
+      {/* Saldo negativo (13/12/2026, petición del usuario): urgente meter dinero. El nombre
+          parpadea en rojo con ⚠ delante, y el lector de pantalla oye «saldo negativo» (el
+          parpadeo solo se ve). Con «reducir movimiento» del sistema no parpadea: queda en rojo y
+          subrayado (utilities.css, .parpadeo-urgente). */}
+      <span className={`truncate text-xs font-black ${negativo ? 'parpadeo-urgente text-destructive-text' : ''}`}>
+        {/* Confidencial (13/12/2026): solo llega a un sysadmin; el candado le recuerda que los demás no la ven. */}
+        {negativo ? '⚠ ' : ''}{vieja ? '⟳ ' : ''}{cuenta.confidencial ? '🔒 ' : ''}{cuenta.clave}
+        {negativo && <span className="sr-only"> · {t('saldo_negativo', 'saldo negativo')}</span>}
       </span>
 
       <span className="relative flex h-4 overflow-hidden rounded border border-border">

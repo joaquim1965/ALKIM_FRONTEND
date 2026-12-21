@@ -130,6 +130,13 @@ export const apiFetch = async (endpoint, options = {}) => {
     respuesta = await baseConAvisoIa(endpoint, { ...options, headers: { ...options.headers, 'X-IA-Proveedor': String(elegida) } });
   }
   await revisarErrorLecturaIa(endpoint, respuesta);
+  // Sin conexión con el servidor de archivos (02/12/2026): ventana común «Conexión temporalmente
+  // interrumpida» (components/UI/AvisoSinConexion.jsx). «Ver» no: el aviso sale en la pestaña nueva.
+  if (respuesta.status === 503 && !/\/descarga\?modo=ver/.test(String(endpoint))) {
+    respuesta.clone().json().then((b) => {
+      if (b?.code === 'R2_SIN_CONEXION') window.dispatchEvent(new CustomEvent('r2-sin-conexion', { detail: { mensaje: b.message } }));
+    }).catch(() => {});
+  }
   // Semáforo de subidas (01/11/2026): al borrar, mandar a la papelera o restaurar un archivo desde
   // cualquier pantalla, el círculo rojo y su lista se actualizan al momento.
   if (respuesta.ok && /^\/files\/\d+(\/(restaurar|definitivo))?(\?|$)/.test(String(endpoint))
@@ -137,7 +144,7 @@ export const apiFetch = async (endpoint, options = {}) => {
     window.dispatchEvent(new CustomEvent('subidas-pendientes-cambiadas'));
   }
   // Contadores de las pestañas de la ficha (04/11/2026): cualquier alta, cambio o baja de documentos.
-  if (respuesta.ok && /^\/files(\/|\?|$)/.test(String(endpoint)) && !/^\/files\/(urls|certificado)/.test(String(endpoint))
+  if (respuesta.ok && /^\/files(\/|\?|$)/.test(String(endpoint)) && !/^\/files\/(urls|certificado|huellas)/.test(String(endpoint))
     && ['DELETE', 'POST', 'PATCH', 'PUT'].includes(String(options.method || 'GET').toUpperCase())) {
     window.dispatchEvent(new CustomEvent('documentos-cambiados', { detail: { metodo: String(options.method).toUpperCase() } }));
   }

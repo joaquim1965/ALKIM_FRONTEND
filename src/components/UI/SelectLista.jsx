@@ -6,6 +6,8 @@
  * lista se abre hacia abajo (o hacia arriba si abajo no cabe), se limita al
  * hueco que queda en la ventana y se desplaza con la barra o con la rueda.
  *
+ * El ancho de la lista es el de su opción más larga (20/12/2026, petición del usuario), no el del campo.
+ *
  * Teclado: flechas, Inicio/Fin, Re Pág/Av Pág, Intro o Espacio para elegir,
  * Esc para cerrar, y escribir letras salta a la opción que empieza así.
  *
@@ -13,14 +15,15 @@
  *
  * Una opción puede llevar `resumen`: es lo que se ve con el desplegable CERRADO (p. ej. la ruta
  * entera «Contrato de alquiler › Plantillas»); la lista abierta sigue enseñando `label` (22/11/2026).
+ *
+ * Y `icono` (04/12/2026): algo que se pinta delante del texto, en la lista y en el botón
+ * (p. ej. el círculo con la letra del grupo en Terceros). La búsqueda por letras sigue usando `label`.
  */
 import React, { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { ChevronDown } from 'lucide-react';
 import { speakMenuLabel, hablarAlPasar, cancelarAlPasar } from '../../hooks/useMenuSpeech';
-
-const MARGEN = 12;        // separación con el borde de la ventana
-const MINIMO = 160;       // por debajo de esto, mejor abrir hacia arriba
+import { ajustarLista } from '../../utils/listaDesplegable';
 
 export default function SelectLista({ id, value, onChange, opciones = [], className = '', ariaLabel, disabled = false }) {
   const auto = useId();
@@ -37,10 +40,7 @@ export default function SelectLista({ id, value, onChange, opciones = [], classN
   const colocar = () => {
     const r = boton.current?.getBoundingClientRect();
     if (!r) return;
-    const abajo = window.innerHeight - r.bottom - MARGEN;
-    const arriba = r.top - MARGEN;
-    const haciaArriba = abajo < MINIMO && arriba > abajo;
-    setPos({ left: r.left, width: r.width, ...(haciaArriba ? { bottom: window.innerHeight - r.top + 4, maxHeight: arriba - 4 } : { top: r.bottom + 4, maxHeight: abajo - 4 }) });
+    setPos({ left: r.left, top: r.top, bottom: r.bottom });
   };
 
   const abrir = () => { if (disabled) return; conRaton.current = false; setActiva(elegida); colocar(); setAbierta(true); };
@@ -68,6 +68,9 @@ export default function SelectLista({ id, value, onChange, opciones = [], classN
     const reloj = window.setTimeout(() => speakMenuLabel(opciones[activa]?.label, { rapido: true }), 120);
     return () => window.clearTimeout(reloj);
   }, [abierta, activa]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Sitio, ancho y alto de la lista, antes de que se vea.
+  useLayoutEffect(() => { if (abierta && pos && lista.current) ajustarLista(lista.current, pos); }, [abierta, pos, opciones]);
 
   // La opción activa siempre a la vista.
   useLayoutEffect(() => {
@@ -115,21 +118,24 @@ export default function SelectLista({ id, value, onChange, opciones = [], classN
         className={`flex items-center gap-3 text-left ${className}`}
       >
         <ChevronDown size={16} strokeWidth={2.5} className={`shrink-0 transition-transform ${abierta ? 'rotate-180' : ''}`} aria-hidden="true" />
+        {opciones[elegida]?.icono}
         <span className="min-w-0 flex-1 truncate">{opciones[elegida]?.resumen ?? opciones[elegida]?.label}</span>
       </button>
       {abierta && pos && createPortal(
         <ul
           ref={lista} id={idLista} role="listbox" tabIndex={-1}
-          style={{ position: 'fixed', left: pos.left, width: pos.width, top: pos.top, bottom: pos.bottom, maxHeight: pos.maxHeight, zIndex: 1000 }}
-          className="custom-scrollbar overflow-y-auto overscroll-contain rounded-xl border border-border bg-background py-1 text-sm font-bold text-on-background shadow-2xl"
+          style={{ position: 'fixed', zIndex: 1000 }}
+          className="custom-scrollbar overscroll-contain rounded-xl border border-border bg-background py-1 text-sm font-bold text-on-background shadow-2xl"
         >
           {opciones.map((o, i) => (
             <li
               key={`${o.value}-${i}`} id={`${idLista}-${i}`} data-i={i} role="option" aria-selected={i === elegida} aria-disabled={o.disabled || undefined}
               onMouseEnter={() => { conRaton.current = true; setActiva(i); }} onMouseLeave={cancelarAlPasar} onMouseDown={(e) => e.preventDefault()} onClick={() => elegir(i)}
-              className={`cursor-pointer px-4 py-2 ${i === activa ? 'bg-surface-hover text-on-surface-hover' : ''} ${i === elegida ? 'font-black underline underline-offset-4' : ''} ${o.disabled ? 'opacity-60' : ''}`}
+              // La opción elegida (08/12/2026, petición del usuario): fondo azul del tema (primary) en lugar de subrayada.
+              className={`flex cursor-pointer items-center gap-2 px-4 py-2 ${i === elegida ? 'bg-primary font-black text-on-primary' : (i === activa ? 'bg-surface-hover text-on-surface-hover' : '')} ${i === elegida && i === activa ? 'ring-2 ring-inset ring-current' : ''} ${o.disabled ? 'opacity-60' : ''}`}
             >
-              {o.label}
+              {o.icono}
+              <span>{o.label}</span>
             </li>
           ))}
         </ul>,

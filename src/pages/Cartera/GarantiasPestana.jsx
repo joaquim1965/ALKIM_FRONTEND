@@ -103,6 +103,18 @@ export default function GarantiasPestana({ propiedadId, espacios = [], puedeEscr
   useEffect(() => { cargar(); }, [cargar]);
 
   const factura = (id) => d?.facturas.find((f) => Number(f.archivo_id) === Number(id));
+
+  // Nombre del documento editable (02/12/2026, petición del usuario), como al subir en Documentos.
+  // El documento se sube al soltarlo (para leerlo); el nombre se cambia aquí y se guarda con el formulario.
+  const archivoActual = bien?.archivo_id || rep?.archivo_id || '';
+  const [nombreDoc, setNombreDoc] = useState('');
+  useEffect(() => { setNombreDoc(sinExt(factura(archivoActual)?.nombre_original)); }, [archivoActual, d]); // eslint-disable-line react-hooks/exhaustive-deps
+  /** Si se ha cambiado el nombre del documento, se renombra (PATCH /files/:id). */
+  const renombrarDoc = async (archivoId) => {
+    const f = factura(archivoId);
+    if (!archivoId || !f || !nombreDoc.trim() || nombreDoc.trim().toLowerCase() === sinExt(f.nombre_original).toLowerCase()) return;
+    await pedir(`/files/${archivoId}`, { method: 'PATCH', body: JSON.stringify({ nombre: nombreDoc.trim() }) });
+  };
   const nombreFactura = (f) => [fechaEs(f.fecha || f.fecha_documento), f.emisor_nombre || sinExt(f.nombre_original), euros(f.total)].filter(Boolean).join(' · ');
   const nombreHacienda = (v) => td(`hacienda_${v}`, (TIPOS_HACIENDA.find(([k]) => k === v) || [null, v])[1]);
   const verFactura = (id) => {
@@ -201,16 +213,31 @@ export default function GarantiasPestana({ propiedadId, espacios = [], puedeEscr
       return ` ${t('hacienda_error', 'No se han podido guardar los datos de la factura para Hacienda:')} ${e.message}`;
     }
   };
+  /** «Nombre propuesto»: lo que se compra o se repara, sin «FACTURA» delante (criterio del usuario). */
+  const propuestoDoc = (tipo) => {
+    const base = tipo === 'compra' ? (bien?.nombre || '') : `${tipo === 'garantia' ? 'PARTE' : 'REPARACION'} ${rep?.descripcion || ''}`;
+    return base.replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim().toUpperCase().slice(0, 190) || nombreDoc;
+  };
   /** Zona del documento dentro de cada formulario. */
   const zonaDocumento = (archivoId, tipo, aplicar, quitar) => (
     <div className="space-y-2 sm:col-span-full">
       {!archivoId ? (
         <ZonaArchivos ficheros={[]} multiple={false} accept=".pdf,image/*"
+          comprobarSubidos textoYaSubidos={td('ya_subidos', 'Ya están subidos y no se cargarán:')} textoComprobando={td('comprobando_subidos', 'Comprobando si ya están subidos…')}
           onCambio={(l) => { if (l[0]) subirDocumento(l[0], tipo, aplicar); }}
           textoPrincipal={tipo === 'garantia' ? t('arrastra_parte', 'Arrastra aquí el parte o albarán de la reparación') : t('arrastra_factura', 'Arrastra aquí la factura para leer sus datos')}
           textoSecundario={t('o_elige', 'o pulsa para elegirla del ordenador')}
           textoQuitar={t('quitar', 'Quitar')} textoCuenta={() => ''} />
       ) : (
+        <>
+        <Campo etiqueta={td('nombre_archivo', 'Nombre del archivo')}>
+          <div className="flex flex-wrap items-stretch gap-2">
+            <input value={nombreDoc} maxLength={190} onChange={(e) => setNombreDoc(e.target.value)} className={`${CLASE_INPUT} min-w-0 flex-1 font-mono`}
+              aria-label={td('nombre_archivo', 'Nombre del archivo')} />
+            {factura(archivoId)?.extension && <span className="flex items-center rounded-xl border border-border px-3 font-mono text-sm font-black">.{String(factura(archivoId).extension).toLowerCase()}</span>}
+            <Button type="button" variant="secondary" size="sm" onClick={() => setNombreDoc(propuestoDoc(tipo))}>{td('nombre_propuesto', 'Nombre propuesto')}</Button>
+          </div>
+        </Campo>
         <div className="flex flex-wrap items-center gap-2">
           <Button type="button" variant="secondary" leftIcon={<Eye size={16} />} onClick={() => verFactura(archivoId)}>{t('ver', 'Ver')}</Button>
           <Button type="button" variant="secondary" leftIcon={<FileSearch size={16} />} disabled={Boolean(lec.leyendo)} loading={lec.leyendo === 'propio'}
@@ -220,6 +247,7 @@ export default function GarantiasPestana({ propiedadId, espacios = [], puedeEscr
           <Button type="button" variant="secondary" leftIcon={<Unlink size={16} />} disabled={Boolean(lec.leyendo)}
             onClick={() => { quitar(); setLec(LECTURA_VACIA); }}>{t('quitar_doc', 'Quitar el documento')}</Button>
         </div>
+        </>
       )}
       {lec.leyendo === 'subir' && <p className={MICRO}>{t('subiendo', 'Subiendo y leyendo el documento…')}</p>}
       {lec.leyendo && lec.leyendo !== 'subir' && <p className={MICRO}>{lec.leyendo === 'ia' ? t('leyendo_ia', 'Leyendo con IA…') : t('leyendo', 'Leyendo el documento…')}</p>}
@@ -274,6 +302,7 @@ export default function GarantiasPestana({ propiedadId, espacios = [], puedeEscr
     setOcupado(true); setError('');
     try {
       const { id } = bien;
+      await renombrarDoc(bien.archivo_id);
       await pedir(`/propiedades/${propiedadId}/garantias${id ? `/${id}` : ''}`, { method: id ? 'PUT' : 'POST', body: JSON.stringify(limpio(bien)) });
       const extra = await datosHacienda({ archivo: bien.archivo_id, fecha: bien.fecha_compra, emisor: bien.proveedor_nombre, nif: bien.proveedor_nif, importe: bien.importe, concepto: bien.nombre });
       setBien(null); setLec(LECTURA_VACIA); setAviso(`${t('guardado', 'Guardado.')}${extra}`); await cargar();
@@ -320,6 +349,7 @@ export default function GarantiasPestana({ propiedadId, espacios = [], puedeEscr
     setOcupado(true); setError('');
     try {
       const { id, equipo } = rep;
+      await renombrarDoc(rep.archivo_id);
       const cuerpo = { ...limpio(rep), ...(rep.conFactura ? {} : { importe: '' }) };
       await pedir(`/propiedades/${propiedadId}/garantias/${equipo}/reparaciones${id ? `/${id}` : ''}`, { method: id ? 'PUT' : 'POST', body: JSON.stringify(cuerpo) });
       const extra = rep.conFactura

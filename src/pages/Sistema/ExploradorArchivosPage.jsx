@@ -3,6 +3,9 @@
  *
  * Plan core inmobiliaria §8.5. Sustituye a «Documentación → Archivos».
  *
+ *   Por tipos      (03/12/2026) subir y ver documentos en tres apartados: Globales (de
+ *                  ninguna entidad ni propiedad), Entidades y Propiedades (eligiendo cuál).
+ *                  Es la pestaña con la que se abre la página.
  *   Catálogo       s_files con filtros (entidad, tipo, ejercicio, texto, caducan)
  *   Carpetas       R2 tal cual, con lo que está indexado (solo sysadmin/superadmin)
  *   Mantenimiento  recuentos, espacio por tabla y papelera (restaurar, borrar a los 30 días)
@@ -15,6 +18,7 @@
  * Textos: s_dictionary, contexto «Explorador» y «CategoriaArchivo» (4 idiomas).
  */
 import React, { useCallback, useEffect, useState } from 'react';
+import { useParamUrl } from '../../hooks/useParamUrl';
 import { FolderTree, Folder, FileText, Download, RotateCcw, Trash2, Search, ArrowUp, Lock } from 'lucide-react';
 import Button from '../../components/UI/Button';
 import { apiFetch, authHeaders } from '../../services/api';
@@ -22,19 +26,31 @@ import { useTmTr } from '../../contexts/TmTrContext';
 import { useStore } from '../../hooks/useStore';
 import { formatTamano } from '../../utils/format';
 import {
-  CabeceraPagina, Panel, Campo, AvisoError, Ayuda, SinDato, CLASE_INPUT, TablaTema, claseFila, TD, FilaVacia, BotonFila, MICRO,
+  CabeceraPagina, Panel, Campo, AvisoError, Ayuda, SinDato, CLASE_INPUT, TablaTema, claseFila, TD, FilaVacia, BotonFila, MICRO, VentanaModal,
 } from '../../components/UI/TemaPagina';
 import CampoFecha from '../../components/UI/CampoFecha';
 import SelectLista from '../../components/UI/SelectLista';
 import { ordenArbol } from '../../components/Documentos/ordenTipos';
 import TiposDocumento from '../../components/Documentos/TiposDocumento';
+import DocumentosObjeto from '../../components/Documentos/DocumentosObjeto';
 
-const PESTANAS = ['catalogo', 'carpetas', 'mantenimiento', 'plantillas'];
+const PESTANAS = ['tipos', 'catalogo', 'carpetas', 'mantenimiento', 'plantillas'];
+// Por tipos (03/12/2026): los tres apartados donde se suben documentos.
+const APARTADOS = ['globales', 'entidades', 'propiedades'];
 // Plantillas: un apartado por tabla que tiene documentos (de momento, propiedades).
 // Entidades primero y, en las dos, sin la columna «Obligatorio» (09/10/2026): son
 // plantillas para elegir los tipos que se deseen.
-const PLANTILLAS = [{ clave: 'entidades', tabla: 'm_company', sinObligatorio: true }, { clave: 'propiedades', tabla: 'im_property', sinObligatorio: true }];
+// Globales (03/12/2026): plantilla propia de los documentos que no son de nadie (objeto «global»).
+const PLANTILLAS = [{ clave: 'globales', tabla: 'global', sinObligatorio: true }, { clave: 'entidades', tabla: 'm_company', sinObligatorio: true }, { clave: 'propiedades', tabla: 'im_property', sinObligatorio: true }];
 const fecha = (v) => (v ? String(v).slice(0, 10) : '');
+/** Fecha y hora locales «dd/mm/aaaa hh:mm» (el servidor la manda en UTC). */
+const fechaHoraLocal = (v) => {
+  if (!v) return '';
+  const d = new Date(v);
+  if (Number.isNaN(d.getTime())) return String(v);
+  const p2 = (n) => String(n).padStart(2, '0');
+  return `${p2(d.getDate())}/${p2(d.getMonth() + 1)}/${d.getFullYear()} ${p2(d.getHours())}:${p2(d.getMinutes())}`;
+};
 const tamano = formatTamano;
 
 async function pedir(url, opciones = {}) {
@@ -51,7 +67,12 @@ export default function ExploradorArchivosPage() {
   const { user } = useStore();
   const [plantilla, setPlantilla] = useState(PLANTILLAS[0].clave);
   const adminSistema = Number(user?.rol) >= 3;     // Carpetas de R2 y borrado definitivo
-  const [pestana, setPestana] = useState('catalogo');
+  const [pestana, setPestana] = useParamUrl('tab', 'tipos', PESTANAS);   // en la dirección: F5 vuelve a ella (08/12/2026)
+  // Por tipos
+  const [apartado, setApartado] = useParamUrl('apartado', APARTADOS[0], APARTADOS);
+  const [entidadDoc, setEntidadDoc] = useParamUrl('entidad', '');
+  const [propiedadDoc, setPropiedadDoc] = useParamUrl('propiedad', '');
+  const [propiedades, setPropiedades] = useState(null);
   const [error, setError] = useState('');
 
   // Catálogo
@@ -68,6 +89,9 @@ export default function ExploradorArchivosPage() {
   // Mantenimiento
   const [estado, setEstado] = useState(null);
   const [papelera, setPapelera] = useState([]);
+  // Papelera (08/12/2026, petición del usuario): buscador por nombre o fecha de eliminación y orden.
+  const [buscaPap, setBuscaPap] = useState('');
+  const [ordenPap, setOrdenPap] = useState('fecha');   // fecha (último eliminado primero) · nombre · extension
 
   const nombreCat = (codigo, nombre) => tc(codigo || 'SIN_CLASIFICAR', nombre || codigo);
 
@@ -88,6 +112,10 @@ export default function ExploradorArchivosPage() {
       } catch (e) { setError(e.message); }
     })();
   }, []);
+  useEffect(() => {
+    if (pestana !== 'tipos' || apartado !== 'propiedades' || propiedades) return;
+    pedir('/propiedades').then((r) => setPropiedades(r.data || [])).catch((e) => { setPropiedades([]); setError(e.message); });
+  }, [pestana, apartado, propiedades]);
   useEffect(() => { if (pestana === 'catalogo') buscar(); }, [pestana]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const abrirCarpeta = useCallback(async (p) => {
@@ -114,9 +142,33 @@ export default function ExploradorArchivosPage() {
     try { window.open((await pedir(`/files/r2/enlace?key=${encodeURIComponent(key)}`)).data.url, '_blank', 'noopener'); }
     catch (e) { setError(e.message); }
   };
+  // Restaurar (08/12/2026, petición del usuario): primero una ventana que dice dónde volverá (objeto,
+  // espacio, tipo, ejercicio y sufijo) y deja cambiar tipo, ejercicio y sufijo; luego Aceptar o Cancelar.
+  const [restaurando, setRestaurando] = useState(null);   // { destino, categoria_id, ejercicio, sufijo, error, ocupado }
   const restaurar = async (a) => {
-    try { await pedir(`/files/${a.id}/restaurar`, { method: 'POST' }); await cargarMantenimiento(); }
-    catch (e) { setError(e.message); }
+    setError('');
+    try {
+      const { data } = await pedir(`/files/${a.id}/destino`);
+      setRestaurando({ destino: data, categoria_id: String(data.categoria_id || ''), ejercicio: data.ejercicio ? String(data.ejercicio) : '', sufijo: data.sufijo || '', error: '', ocupado: false });
+    } catch (e) { setError(e.message); }
+  };
+  const aceptarRestaurar = async () => {
+    const r = restaurando;
+    const d = r.destino;
+    setRestaurando({ ...r, ocupado: true, error: '' });
+    try {
+      await pedir(`/files/${d.id}/restaurar`, { method: 'POST' });
+      const cambios = {};
+      if (r.categoria_id && Number(r.categoria_id) !== Number(d.categoria_id)) cambios.categoria_id = Number(r.categoria_id);
+      if ((r.ejercicio || null) !== (d.ejercicio ? String(d.ejercicio) : null)) cambios.ejercicio = r.ejercicio ? Number(r.ejercicio) : null;
+      if ((r.sufijo.trim() || null) !== (d.sufijo || null)) cambios.sufijo = r.sufijo.trim() || null;
+      if (Object.keys(cambios).length) {
+        try { await pedir(`/files/${d.id}`, { method: 'PATCH', body: JSON.stringify(cambios) }); }
+        catch (e) { setError(`${t('rest_cambios_no', 'Se ha restaurado en su sitio, pero no se han podido aplicar los cambios')}: ${e.message}`); }
+      }
+      setRestaurando(null);
+      await cargarMantenimiento();
+    } catch (e) { setRestaurando({ ...r, ocupado: false, error: e.message }); }
   };
   const borrar = async (a) => {
     if (!window.confirm(t('confirmar_borrar', 'Borrar «{nombre}» para siempre (también de R2). No se puede deshacer.').replace('{nombre}', a.nombre_original))) return;
@@ -161,6 +213,45 @@ export default function ExploradorArchivosPage() {
       </nav>
 
       <AvisoError>{error}</AvisoError>
+
+      {pestana === 'tipos' && (
+        <Panel className="space-y-4 p-5">
+          <nav role="tablist" className="tab-bar rounded-xl pb-1" aria-label={t('pestana_tipos', 'Por tipos')}>
+            {APARTADOS.map((a) => (
+              <button key={a} type="button" role="tab" aria-selected={a === apartado} className={`tab-base rounded-lg ${a === apartado ? 'tab-active' : ''}`}
+                onClick={() => setApartado(a)}>{t(`tipos_${a}`, a)}</button>
+            ))}
+          </nav>
+          {apartado === 'globales' && (
+            <>
+              <Ayuda>{t('tipos_globales_ayuda', 'Documentos que no son de ninguna entidad ni propiedad. Sus tipos se cambian en Plantillas ▸ Globales.')}</Ayuda>
+              <DocumentosObjeto tabla="global" id={1} />
+            </>
+          )}
+          {apartado === 'entidades' && (
+            <>
+              <Campo etiqueta={t('entidad', 'Entidad')}>
+                <select value={entidadDoc} onChange={(e) => setEntidadDoc(e.target.value)} className={CLASE_INPUT} aria-label={t('entidad', 'Entidad')}>
+                  <option value="">{t('elige_entidad', 'Elige una entidad')}</option>
+                  {entidades.map((e) => <option key={e.id} value={e.id}>{e.nombre}</option>)}
+                </select>
+              </Campo>
+              {entidadDoc && <DocumentosObjeto key={`e${entidadDoc}`} tabla="m_company" id={Number(entidadDoc)} />}
+            </>
+          )}
+          {apartado === 'propiedades' && (
+            <>
+              <Campo etiqueta={t('propiedad', 'Propiedad')}>
+                <select value={propiedadDoc} onChange={(e) => setPropiedadDoc(e.target.value)} className={CLASE_INPUT} aria-label={t('propiedad', 'Propiedad')}>
+                  <option value="">{propiedades ? t('elige_propiedad', 'Elige una propiedad') : t('cargando', 'Cargando…')}</option>
+                  {(propiedades || []).map((p) => <option key={p.id} value={p.id}>{p.codigo ? `${p.codigo} · ${p.nombre}` : p.nombre}</option>)}
+                </select>
+              </Campo>
+              {propiedadDoc && <DocumentosObjeto key={`p${propiedadDoc}`} tabla="im_property" id={Number(propiedadDoc)} />}
+            </>
+          )}
+        </Panel>
+      )}
 
       {pestana === 'catalogo' && (
         <Panel className="space-y-4 p-5">
@@ -243,14 +334,18 @@ export default function ExploradorArchivosPage() {
 
       {pestana === 'mantenimiento' && estado && (
         <Panel className="space-y-5 p-5 text-on-surface2">
-          <dl className="grid gap-3 sm:grid-cols-3">
-            {[['activos', estado.activos], ['sin_clasificar', estado.sin_clasificar], ['caducan_60', estado.caducan_60], ['papelera', estado.papelera], ['pendientes', estado.pendientes], ['espacio', tamano(estado.bytes)]].map(([k, v]) => (
-              <div key={k} className="rounded-2xl border border-border bg-surface1 p-4 text-on-surface1">
-                <dt className={MICRO}>{t(`m_${k}`, k)}</dt>
-                <dd className="mt-1 font-mono text-2xl font-black">{v ?? 0}</dd>
-              </div>
-            ))}
-          </dl>
+          {/* Una sola ficha «Datos» con las cifras en línea, para que ocupen menos (08/12/2026, petición del usuario). */}
+          <section className="rounded-2xl border border-border bg-surface1 px-4 py-3 text-on-surface1">
+            <h2 className={`${MICRO} mb-2`}>{t('m_datos', 'Datos')}</h2>
+            <dl className="flex flex-wrap gap-x-6 gap-y-1">
+              {[['activos', estado.activos], ['sin_clasificar', estado.sin_clasificar], ['caducan_60', estado.caducan_60], ['papelera', estado.papelera], ['pendientes', estado.pendientes], ['espacio', tamano(estado.bytes)]].map(([k, v]) => (
+                <div key={k} className="flex items-baseline gap-2">
+                  <dt className="text-xs font-bold uppercase tracking-widest">{t(`m_${k}`, k)}:</dt>
+                  <dd className="font-mono text-base font-black select-text">{v ?? 0}</dd>
+                </div>
+              ))}
+            </dl>
+          </section>
           <div>
             <h2 className="mb-2 font-black tracking-tight">{t('por_tabla', 'Espacio por tipo de objeto')}</h2>
             <TablaTema columnas={[{ texto: t('col_objeto', 'Objeto') }, { texto: t('archivos', 'archivos'), derecha: true }, { texto: t('col_tamano', 'Tamaño'), derecha: true }]}>
@@ -264,8 +359,37 @@ export default function ExploradorArchivosPage() {
           <div>
             <h2 className="mb-2 font-black tracking-tight"><Trash2 size={16} className="mr-2 inline" />{t('papelera_titulo', 'Papelera')}</h2>
             <Ayuda className="mb-2">{t('papelera_ayuda', 'Se puede restaurar siempre. El borrado definitivo (también de R2) es posible a los {n} días y solo para administradores del sistema.').replace('{n}', estado.dias_papelera)}</Ayuda>
+            <div className="mb-3 flex flex-wrap items-end gap-3">
+              <label className="flex min-w-64 flex-1 flex-col gap-1">
+                <span className={MICRO}>{t('pap_buscar', 'Buscar por nombre o fecha de eliminación')}</span>
+                <span className="relative">
+                  <Search size={15} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2" />
+                  <input value={buscaPap} onChange={(e) => setBuscaPap(e.target.value)} placeholder={t('pap_buscar_ayuda', 'p. ej. contrato o 08/12/2026')}
+                    className={`${CLASE_INPUT} pl-9`} aria-label={t('pap_buscar', 'Buscar por nombre o fecha de eliminación')} />
+                </span>
+              </label>
+              <label className="flex w-64 flex-col gap-1">
+                <span className={MICRO}>{t('pap_orden', 'Ordenar por')}</span>
+                <SelectLista value={ordenPap} onChange={(v) => setOrdenPap(v)} ariaLabel={t('pap_orden', 'Ordenar por')} className={CLASE_INPUT}
+                  opciones={[{ value: 'fecha', label: t('pap_orden_fecha', 'Último eliminado primero') }, { value: 'nombre', label: t('pap_orden_nombre', 'Nombre') }, { value: 'extension', label: t('pap_orden_ext', 'Extensión') }]} />
+              </label>
+            </div>
             <TablaTema columnas={[{ texto: '' }, { texto: t('col_nombre', 'Archivo') }, { texto: t('col_objeto', 'Objeto') }, { texto: t('col_borrado', 'En la papelera desde') }]}>
-                {papelera.map((a, i) => (
+                {(() => {
+                  const ext = (n) => (String(n || '').match(/\.([^.]+)$/) || [])[1]?.toLowerCase() || '';
+                  const q = buscaPap.trim().toLowerCase();
+                  const lista = papelera
+                    .filter((a) => !q || String(a.nombre_original || '').toLowerCase().includes(q) || fechaHoraLocal(a.fecha_eliminacion).includes(q) || String(a.fecha_eliminacion || '').includes(q))
+                    .sort((a, b) => (ordenPap === 'nombre' ? String(a.nombre_original).localeCompare(String(b.nombre_original), 'es', { numeric: true })
+                      : ordenPap === 'extension' ? ext(a.nombre_original).localeCompare(ext(b.nombre_original)) || String(a.nombre_original).localeCompare(String(b.nombre_original), 'es')
+                        : String(b.fecha_eliminacion || '').localeCompare(String(a.fecha_eliminacion || ''))));
+                  return [
+                    ...lista.map((a, i) => ({ a, i })),
+                    ...(papelera.length && !lista.length ? [{ vacio: true }] : []),
+                  ];
+                })().map(({ a, i, vacio }) => (vacio
+                  ? <FilaVacia key="sin" columnas={4}>{t('pap_sin_resultados', 'Ningún archivo de la papelera coincide con la búsqueda.')}</FilaVacia>
+                  : (
                   <tr key={a.id} className={claseFila(i)}>
                     <td className={`${TD} whitespace-nowrap`}>
                       <BotonFila icono={<RotateCcw size={15} />} titulo={t('restaurar', 'Restaurar')} onClick={() => restaurar(a)} />
@@ -273,13 +397,47 @@ export default function ExploradorArchivosPage() {
                     </td>
                     <td className={`${TD} font-black tracking-tight`}>{a.nombre_original}</td>
                     <td className={`${TD} font-mono text-xs`}>{a.origen_tabla} {a.origen_id ?? ''}</td>
-                    <td className={`${TD} font-mono`}>{fecha(a.fecha_eliminacion)}</td>
+                    <td className={`${TD} font-mono whitespace-nowrap`}>{fechaHoraLocal(a.fecha_eliminacion)}</td>
                   </tr>
-                ))}
+                )))}
                 {!papelera.length && <FilaVacia columnas={4}>{t('papelera_vacia', 'La papelera está vacía.')}</FilaVacia>}
             </TablaTema>
           </div>
         </Panel>
+      )}
+      {restaurando && (
+        <VentanaModal icono={<RotateCcw size={20} />} titulo={t('rest_titulo', 'Restaurar documento')} onCerrar={() => !restaurando.ocupado && setRestaurando(null)}>
+          <div className="mt-4 space-y-4">
+            <AvisoError>{restaurando.error}</AvisoError>
+            <p className="text-sm font-black break-all select-text">{restaurando.destino.nombre}</p>
+            <div className="space-y-1 rounded-xl border border-border p-3 text-sm select-text">
+              <p className={MICRO}>{t('rest_donde', 'Se restaurará en')}</p>
+              <p className="font-bold">{restaurando.destino.objeto}{restaurando.destino.espacios.length ? ` › ${t('espacio', 'espacio')} ${restaurando.destino.espacios.join(' + ')}` : ''}</p>
+              <p>{(restaurando.destino.tipos.find((x) => String(x.id) === String(restaurando.destino.categoria_id)) || {}).ruta || '—'}</p>
+              <p className="font-mono">{t('ejercicio', 'Ejercicio')}: {restaurando.destino.ejercicio || '—'}{restaurando.destino.sufijo ? ` · ${t('sufijo', 'Sufijo')}: ${restaurando.destino.sufijo}` : ''}</p>
+            </div>
+            <p className="text-sm font-bold">{t('rest_cambiar', 'Si quieres, cámbialo antes de restaurar:')}</p>
+            <div className="grid gap-3 sm:grid-cols-[1fr_8rem_8rem]">
+              <Campo etiqueta={t('categoria', 'Tipo de documento')}>
+                <SelectLista value={restaurando.categoria_id} ariaLabel={t('categoria', 'Tipo de documento')} className={CLASE_INPUT} disabled={restaurando.ocupado}
+                  onChange={(v) => setRestaurando((r) => ({ ...r, categoria_id: String(v) }))}
+                  opciones={restaurando.destino.tipos.map((x) => ({ value: String(x.id), label: x.ruta }))} />
+              </Campo>
+              <Campo etiqueta={t('ejercicio', 'Ejercicio')}>
+                <input type="number" min="1990" max="2100" value={restaurando.ejercicio} disabled={restaurando.ocupado}
+                  onChange={(e) => setRestaurando((r) => ({ ...r, ejercicio: e.target.value }))} className={CLASE_INPUT} aria-label={t('ejercicio', 'Ejercicio')} />
+              </Campo>
+              <Campo etiqueta={t('sufijo', 'Sufijo')}>
+                <input maxLength={20} value={restaurando.sufijo} disabled={restaurando.ocupado}
+                  onChange={(e) => setRestaurando((r) => ({ ...r, sufijo: e.target.value.toUpperCase().replace(/\s/g, '') }))} className={`${CLASE_INPUT} font-mono`} aria-label={t('sufijo', 'Sufijo')} />
+              </Campo>
+            </div>
+            <div className="flex justify-end gap-2">
+              <Button type="button" variant="secondary" onClick={() => setRestaurando(null)} disabled={restaurando.ocupado}>{t('cancelar', 'Cancelar')}</Button>
+              <Button type="button" leftIcon={<RotateCcw size={16} />} onClick={aceptarRestaurar} loading={restaurando.ocupado}>{t('aceptar', 'Aceptar')}</Button>
+            </div>
+          </div>
+        </VentanaModal>
       )}
     </div>
   );

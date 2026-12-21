@@ -12,7 +12,9 @@
  * API: GET /propiedades/:id/facturas · PUT /propiedades/:id/facturas/:archivo · GET /files/:id/contenido
  */
 import React, { useEffect, useRef, useState } from 'react';
+import { importeATexto, textoAImporte } from '../../utils/format';
 import { createPortal } from 'react-dom';
+import { useTituloConRastro } from '../../contexts/RastroFicha';
 import { X, Download, ScanText, FileText, Check } from 'lucide-react';
 import Button from '../UI/Button';
 import CampoFecha from '../UI/CampoFecha';
@@ -20,26 +22,24 @@ import { VistaOffice, esOffice } from './VisorOffice';
 import { apiFetch, authHeaders } from '../../services/api';
 import { useTmTr } from '../../contexts/TmTrContext';
 import { MICRO, CLASE_INPUT, AvisoError } from '../UI/TemaPagina';
+import CampoCasillaIrpf from './CampoCasillaIrpf';
+import Confirmar from './Confirmar';
 
 // Nombre del archivo sin la extensión (28/10/2026): se edita aquí; la extensión no.
 const sinExt = (n) => String(n || '').replace(/\.[^.]+$/, '');
 const extDe = (a) => String(a.extension || (/\.([^.]+)$/.exec(a.nombre_original || '') || [])[1] || '').toLowerCase();
 const esImagen = (a) => /^image\//.test(a.tipo_mime || '');
 const esPdf = (a) => String(a.extension || '').toLowerCase() === 'pdf' || a.tipo_mime === 'application/pdf';
-const VACIO = { nombre: '', tipo_hacienda: '', fecha: '', ejercicio: '', emisor_nombre: '', emisor_nif: '', numero_factura: '', direccion: '', concepto: '', base: '', tipo_iva: '', iva: '', total: '' };
-const IMPORTES = ['base', 'iva', 'total'];
+const VACIO = { nombre: '', tipo_hacienda: '', fecha: '', ejercicio: '', emisor_nombre: '', emisor_nif: '', numero_factura: '', direccion: '', concepto: '', base: '', tipo_iva: '', iva: '', total: '', intereses: '', capital: '', comisiones: '', casilla_irpf: '' };
+// Hipoteca (10/12/2026): intereses, capital y comisiones (total pagado = intereses + capital + comisiones).
+const IMPORTES = ['base', 'iva', 'total', 'intereses', 'capital', 'comisiones'];
 /** Base + IVA − total (28/10/2026): null si falta alguno; si pasa de 2 céntimos, la factura no cuadra. */
 export const descuadreDe = (base, iva, total) => (base == null || iva == null || total == null ? null : Math.round((base + iva - total) * 100) / 100);
-const fmt = (n) => Number(n).toLocaleString('es-ES', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-/** Importe de la BD (6.95) → como se escribe aquí (6,95). */
-const aTexto = (k, v) => (v == null ? '' : (IMPORTES.includes(k) || k === 'tipo_iva') ? String(v).replace('.', ',') : String(v));
-/** Lo escrito (1.234,56 · 6,95 · 6.95) → número para guardar. */
-const aNumero = (v) => {
-  const s = String(v ?? '').trim();
-  if (!s) return null;
-  const n = Number(/,\d{1,2}$/.test(s) ? s.replace(/\./g, '').replace(',', '.') : s.replace(/,/g, ''));
-  return Number.isFinite(n) ? n : null;
-};
+const fmt = (n) => Number(n).toLocaleString('es-ES', { minimumFractionDigits: 2, maximumFractionDigits: 2, useGrouping: 'always' });
+
+// Importes con coma y punto de millares (utils/format.js, 09/12/2026): BBDD → campo y campo → servidor.
+const aTexto = (k, v) => (v == null ? '' : IMPORTES.includes(k) ? importeATexto(v) : k === 'tipo_iva' ? String(v).replace('.', ',') : String(v));
+const aNumero = (v) => textoAImporte(v);
 
 async function pedir(url, opciones = {}) {
   const r = await apiFetch(url, { ...opciones, headers: { ...authHeaders(), 'Content-Type': 'application/json' } });
@@ -58,45 +58,24 @@ function Fila({ etiqueta, children }) {
   );
 }
 
-/** «¿Guardar cambios?»: Aceptar elegido; Intro = Aceptar, Esc = Cancelar. */
-function Confirmar({ texto, onAceptar, onCancelar, t }) {
-  const aceptar = useRef(null);
-  useEffect(() => {
-    aceptar.current?.focus();
-    const tecla = (e) => {
-      if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); onAceptar(); }
-      else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); onCancelar(); }
-    };
-    window.addEventListener('keydown', tecla, true);
-    return () => window.removeEventListener('keydown', tecla, true);
-  }, [onAceptar, onCancelar]);
-  return (
-    <div className="fixed inset-0 z-[80] flex items-center justify-center bg-modal-backdrop/80 p-4" role="alertdialog" aria-modal="true" aria-label={texto}>
-      <div className="w-full max-w-md space-y-5 rounded-3xl border border-border bg-surface1 p-6 text-on-surface1 shadow-2xl">
-        <p className="text-lg font-black">{texto}</p>
-        <div className="flex justify-end gap-2">
-          <button ref={aceptar} type="button" onClick={onAceptar}
-            className="rounded-xl border-2 border-primary-border bg-primary px-5 py-2 text-sm font-black text-on-primary outline-none ring-offset-2 focus:ring-4 focus:ring-primary">{t('aceptar', 'Aceptar')}</button>
-          <button type="button" onClick={onCancelar}
-            className="rounded-xl border-2 border-border px-5 py-2 text-sm font-black hover:bg-surface-hover hover:text-on-surface-hover">{t('cancelar', 'Cancelar')}</button>
-        </div>
-      </div>
-    </div>
-  );
-}
+// Confirmar está en ./Confirmar.jsx (11/12/2026); se vuelve a exportar desde aquí para quien ya lo importaba.
+export { Confirmar };
 
-export default function VisorFactura({ archivo, propiedadId, tiposHacienda = [], nombreHacienda, onCerrar, onDatos, onDescargar, onGuardado, soloLectura = false }) {
+export default function VisorFactura({ archivo, propiedadId, tiposHacienda = [], nombreHacienda, onCerrar, onDatos, onDescargar, onGuardado, soloLectura = false, casillaCarpeta = '' }) {
   const { t } = useTmTr('FacturaHacienda');
   const { t: td } = useTmTr('Documentos');
   const [original, setOriginal] = useState(null);  // valores al abrir (o tras guardar)
   const [form, setForm] = useState(null);
   const [fichero, setFichero] = useState(null);    // { url, blob } | { error }
   const [preguntar, setPreguntar] = useState(false);
+  // Casilla IRPF propia (11/12/2026): está en el documento (s_files.casilla_irpf), no en los datos para Hacienda.
+  const casillaDoc = archivo.factura_casilla_irpf || archivo.casilla_irpf || '';
   const [guardando, setGuardando] = useState(false);
   const [error, setError] = useState('');
   const [aviso, setAviso] = useState('');
   const [forzar, setForzar] = useState(false);
-  const [titulo, setTitulo] = useState(archivo.nombre_original);   // cambia si se renombra   // «Guardar igualmente» aunque base + IVA ≠ total
+  const [titulo, setTitulo] = useState(archivo.nombre_original);   // cambia si se renombra
+  const tituloConRastro = useTituloConRastro(titulo);   // propiedad › pestaña › nombre (01/12/2026)
 
   const cambiado = Boolean(form && original && Object.keys(VACIO).some((k) => String(form[k] ?? '') !== String(original[k] ?? '')));
 
@@ -106,10 +85,10 @@ export default function VisorFactura({ archivo, propiedadId, tiposHacienda = [],
       .then((b) => {
         if (!vivo) return;
         const d = (b.data || []).find((x) => Number(x.archivo_id) === Number(archivo.id)) || {};
-        const v = { ...VACIO, ...Object.fromEntries(Object.keys(VACIO).map((k) => [k, aTexto(k, d[k])])), tipo_hacienda: archivo.tipo_hacienda || '', nombre: sinExt(archivo.nombre_original) };
+        const v = { ...VACIO, ...Object.fromEntries(Object.keys(VACIO).map((k) => [k, aTexto(k, d[k])])), tipo_hacienda: archivo.tipo_hacienda || '', nombre: sinExt(archivo.nombre_original), casilla_irpf: casillaDoc };
         setOriginal(v); setForm(v);
       })
-      .catch(() => { if (vivo) { const v = { ...VACIO, tipo_hacienda: archivo.tipo_hacienda || '', nombre: sinExt(archivo.nombre_original) }; setOriginal(v); setForm(v); } });
+      .catch(() => { if (vivo) { const v = { ...VACIO, tipo_hacienda: archivo.tipo_hacienda || '', nombre: sinExt(archivo.nombre_original), casilla_irpf: casillaDoc }; setOriginal(v); setForm(v); } });
     let url = null;
     (async () => {
       try {
@@ -123,19 +102,31 @@ export default function VisorFactura({ archivo, propiedadId, tiposHacienda = [],
     return () => { vivo = false; if (url) URL.revokeObjectURL(url); };
   }, [archivo.id, propiedadId]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const dif = form ? descuadreDe(aNumero(form.base), aNumero(form.iva), aNumero(form.total)) : null;
+  // «Gastos de la hipoteca» (10/12/2026, petición del usuario): sin base ni IVA; desglose de lo pagado.
+  const esHipoteca = archivo.categoria_codigo === 'FACT_HIPOTECA' || Boolean(original && (original.intereses !== '' || original.capital !== ''));
+  const partesHip = form ? [form.intereses, form.capital, form.comisiones].map(aNumero) : [];
+  const sumaHip = Math.round(partesHip.reduce((a, x) => a + (x || 0), 0) * 100) / 100;
+  const dif = !form ? null : esHipoteca
+    ? (partesHip.some((x) => x != null) && aNumero(form.total) != null ? Math.round((sumaHip - aNumero(form.total)) * 100) / 100 : null)
+    : descuadreDe(aNumero(form.base), aNumero(form.iva), aNumero(form.total));
   const descuadra = dif != null && Math.abs(dif) > 0.02;
-  // ¿Solo ha cambiado el nombre? Entonces solo se renombra, sin pedir total ni tipo.
-  const soloNombre = Boolean(form && original) && Object.keys(VACIO).filter((k) => k !== 'nombre').every((k) => String(form[k] ?? '') === String(original[k] ?? ''));
+  // ¿Solo ha cambiado el nombre o la casilla IRPF (datos del documento)? Entonces solo se guarda eso, sin pedir total ni tipo.
+  const soloNombre = Boolean(form && original) && Object.keys(VACIO).filter((k) => !['nombre', 'casilla_irpf'].includes(k)).every((k) => String(form[k] ?? '') === String(original[k] ?? ''));
+  // Datos del documento (nombre y casilla IRPF) con PATCH /files/:id, si han cambiado.
+  const guardarDocumento = async () => {
+    const cuerpoDoc = {};
+    const nombre = String(form.nombre || '').trim();
+    if (nombre && nombre !== original.nombre) cuerpoDoc.nombre = nombre;
+    if (String(form.casilla_irpf || '') !== String(original.casilla_irpf || '')) cuerpoDoc.casilla_irpf = form.casilla_irpf || null;
+    if (!Object.keys(cuerpoDoc).length) return;
+    await pedir(`/files/${archivo.id}`, { method: 'PATCH', body: JSON.stringify(cuerpoDoc) });
+    if (cuerpoDoc.nombre) setTitulo(`${nombre}${extDe(archivo) ? `.${extDe(archivo)}` : ''}`);
+  };
   const guardar = async (igualmente = false) => {
     if (soloNombre) {
       setGuardando(true); setError(''); setAviso('');
       try {
-        const nombre = String(form.nombre || '').trim();
-        if (nombre && nombre !== original.nombre) {
-          await pedir(`/files/${archivo.id}`, { method: 'PATCH', body: JSON.stringify({ nombre }) });
-          setTitulo(`${nombre}${extDe(archivo) ? `.${extDe(archivo)}` : ''}`);
-        }
+        await guardarDocumento();
         setOriginal(form); setAviso(t('fh_guardado', 'Datos guardados.')); onGuardado?.();
         return true;
       } catch (e) { setError(e.message); return false; }
@@ -144,22 +135,18 @@ export default function VisorFactura({ archivo, propiedadId, tiposHacienda = [],
     if (aNumero(form.total) == null) { setError(t('fh_falta_total_visor', 'Falta el importe total.')); return false; }
     // Comprobación (28/10/2026): base imponible + IVA = importe total.
     if (descuadra && !igualmente) { setForzar(true); setError(''); return false; }
-    if (!form.tipo_hacienda) { setError(t('fh_falta_tipo', 'Elige el tipo para Hacienda.')); return false; }
     setGuardando(true); setError(''); setAviso('');
     try {
       const cuerpo = {
         ...form, base: aNumero(form.base), iva: aNumero(form.iva), total: aNumero(form.total), tipo_iva: aNumero(form.tipo_iva),
+        intereses: aNumero(form.intereses), capital: aNumero(form.capital), comisiones: aNumero(form.comisiones),
         // El ejercicio es un dato independiente de la fecha. Si el usuario lo
         // borra debe guardarse como null y no reconstruirse al volver a abrir.
         ejercicio: form.ejercicio ? Number(form.ejercicio) : null,
       };
-      // Nombre del archivo (28/10/2026): si ha cambiado, se renombra el documento (el que se ve y con el que se descarga).
-      const nombre = String(form.nombre || '').trim();
-      if (nombre && nombre !== original.nombre) {
-        await pedir(`/files/${archivo.id}`, { method: 'PATCH', body: JSON.stringify({ nombre }) });
-        setTitulo(`${nombre}${extDe(archivo) ? `.${extDe(archivo)}` : ''}`);
-      }
-      delete cuerpo.nombre;
+      // Nombre del archivo (28/10/2026) y casilla IRPF (11/12/2026): datos del documento, si han cambiado.
+      await guardarDocumento();
+      delete cuerpo.nombre; delete cuerpo.casilla_irpf;
       await pedir(`/propiedades/${propiedadId}/facturas/${archivo.id}`, { method: 'PUT', body: JSON.stringify(cuerpo) });
       setOriginal(form); setForzar(false);
       setAviso(t('fh_guardado', 'Datos guardados.'));
@@ -177,7 +164,11 @@ export default function VisorFactura({ archivo, propiedadId, tiposHacienda = [],
     return () => window.removeEventListener('keydown', tecla);
   });
 
-  const f = (k) => ({ value: form?.[k] ?? '', onChange: (e) => setForm((x) => ({ ...x, [k]: e.target.value })), disabled: soloLectura || guardando });
+  const f = (k) => ({
+    value: form?.[k] ?? '', onChange: (e) => setForm((x) => ({ ...x, [k]: e.target.value })), disabled: soloLectura || guardando,
+    // Al salir de un importe se deja con coma y punto de millares («1.234,56»); si no es un número, se deja como está.
+    ...(IMPORTES.includes(k) ? { onBlur: () => setForm((x) => (textoAImporte(x?.[k]) == null ? x : { ...x, [k]: importeATexto(textoAImporte(x[k])) })) } : {}),
+  });
 
   let centro;
   if (!fichero) centro = <p className={MICRO}>{t('fh_leyendo', 'Cargando…')}</p>;
@@ -205,7 +196,7 @@ export default function VisorFactura({ archivo, propiedadId, tiposHacienda = [],
       <div className="flex items-center gap-3 border-b border-border bg-surface2 px-4 py-3 text-on-surface2">
         <button type="button" onClick={pedirCierre} title={`${td('cerrar', 'Cerrar')} (Esc)`} aria-label={td('cerrar', 'Cerrar')}
           className="grid h-12 w-12 shrink-0 place-items-center rounded-full border-2 border-border bg-surface1 text-on-surface1 transition-colors hover:bg-surface-hover hover:text-on-surface-hover"><X size={24} /></button>
-        <span className="min-w-0 flex-1 truncate text-lg font-black">{titulo}</span>
+        <span className="min-w-0 flex-1 truncate text-lg font-black">{tituloConRastro}</span>
       </div>
       <div className="flex min-h-0 flex-1 flex-col gap-3 p-3 md:flex-row">
         {/* Izquierda: los datos, editables */}
@@ -223,12 +214,18 @@ export default function VisorFactura({ archivo, propiedadId, tiposHacienda = [],
                 {extDe(archivo) && <span className="shrink-0 select-none rounded-lg border border-border bg-surface2 px-3 py-2 font-mono text-sm font-bold text-on-surface2">.{extDe(archivo)}</span>}
               </div>
             </Fila>
-            <Fila etiqueta={`${td('tipo_hacienda', 'Tipo para Hacienda')} *`}>
-              <select {...f('tipo_hacienda')} className={CLASE_INPUT}>
-                <option value="">{td('hacienda_elige', '— Elige —')}</option>
-                {tiposHacienda.map(([k]) => <option key={k} value={k}>{nombreHacienda(k)}</option>)}
-              </select>
+            {/* El tipo lo define la carpeta del documento (09/12/2026): solo se muestra. */}
+            <Fila etiqueta={td('tipo_hacienda', 'Tipo para Hacienda')}>
+              <p className="select-text px-1 py-2 font-bold">{form.tipo_hacienda ? nombreHacienda(form.tipo_hacienda) : td('hacienda_por_carpeta', 'Lo define la carpeta del documento.')}</p>
             </Fila>
+            {/* Casilla IRPF (11/12/2026, petición del usuario): por defecto, la de su carpeta (más suave); si se elige
+                una, manda sobre la de la carpeta. Solo en gastos corrientes. Cada cambio se confirma; se guarda con «Guardar». */}
+            {form.tipo_hacienda === 'GASTO_CORRIENTE' && (
+              <Fila etiqueta={t('casilla_irpf', 'Casilla IRPF')}>
+                <CampoCasillaIrpf valor={form.casilla_irpf || ''} carpeta={casillaCarpeta} disabled={soloLectura || guardando} t={td}
+                  onCambiar={(v) => setForm((x) => ({ ...x, casilla_irpf: v }))} />
+              </Fila>
+            )}
             <div className="grid grid-cols-2 gap-3">
               <Fila etiqueta={t('fh_fecha', 'Fecha')}>
                 <CampoFecha value={form.fecha} disabled={soloLectura || guardando}
@@ -244,16 +241,29 @@ export default function VisorFactura({ archivo, propiedadId, tiposHacienda = [],
             </div>
             <Fila etiqueta={t('fh_direccion', 'Dirección')}><input maxLength={255} {...f('direccion')} className={CLASE_INPUT} /></Fila>
             <Fila etiqueta={t('fh_concepto', 'Concepto')}><input maxLength={255} {...f('concepto')} className={CLASE_INPUT} /></Fila>
+            {esHipoteca ? (
+            <div className="grid grid-cols-2 gap-3">
+              <Fila etiqueta={t('fh_intereses', 'Intereses')}><input inputMode="decimal" {...f('intereses')} className={`${CLASE_INPUT} text-right font-mono`} /></Fila>
+              <Fila etiqueta={t('fh_capital', 'Capital amortizado')}><input inputMode="decimal" {...f('capital')} className={`${CLASE_INPUT} text-right font-mono`} /></Fila>
+              <Fila etiqueta={t('fh_comisiones', 'Comisiones y gastos')}><input inputMode="decimal" {...f('comisiones')} className={`${CLASE_INPUT} text-right font-mono`} /></Fila>
+              <Fila etiqueta={`${t('fh_total_pagado', 'Total pagado')} *`}><input inputMode="decimal" {...f('total')} className={`${CLASE_INPUT} text-right font-mono font-black`} /></Fila>
+            </div>
+            ) : (
             <div className="grid grid-cols-2 gap-3">
               <Fila etiqueta={t('fh_base', 'Base imponible')}><input inputMode="decimal" {...f('base')} className={`${CLASE_INPUT} text-right font-mono`} /></Fila>
               <Fila etiqueta={t('fh_tipo_iva', 'IVA aplicado (%)')}><input inputMode="decimal" {...f('tipo_iva')} className={`${CLASE_INPUT} text-right font-mono`} /></Fila>
               <Fila etiqueta={t('fh_iva', 'IVA (€)')}><input inputMode="decimal" {...f('iva')} className={`${CLASE_INPUT} text-right font-mono`} /></Fila>
               <Fila etiqueta={`${t('fh_total', 'Importe total')} *`}><input inputMode="decimal" {...f('total')} className={`${CLASE_INPUT} text-right font-mono font-black`} /></Fila>
             </div>
+            )}
+            {esHipoteca && <p className="text-xs font-bold select-text">{t('fh_ayuda_hipoteca', 'Hipoteca: total pagado = intereses + capital + comisiones. A Hacienda (casilla 0105) van los intereses y las comisiones; el capital no es deducible.')}</p>}
             {descuadra && (
               <AvisoError>
-                <span>{t('fh_descuadre', 'Base imponible + IVA ({s}) no coincide con el importe total ({t}). Diferencia: {d}.')
-                  .replace('{s}', fmt(aNumero(form.base) + aNumero(form.iva))).replace('{t}', fmt(aNumero(form.total))).replace('{d}', fmt(dif))}</span>
+                <span>{esHipoteca
+                  ? t('fh_descuadre_hipoteca', 'Intereses + capital + comisiones ({s}) no coincide con el total pagado ({t}). Diferencia: {d}.')
+                    .replace('{s}', fmt(sumaHip)).replace('{t}', fmt(aNumero(form.total))).replace('{d}', fmt(dif))
+                  : t('fh_descuadre', 'Base imponible + IVA ({s}) no coincide con el importe total ({t}). Diferencia: {d}.')
+                    .replace('{s}', fmt(aNumero(form.base) + aNumero(form.iva))).replace('{t}', fmt(aNumero(form.total))).replace('{d}', fmt(dif))}</span>
                 {forzar && !soloLectura && (
                   <span className="mt-2 flex flex-wrap gap-2">
                     <button type="button" onClick={() => guardar(true)} className={`rounded-lg border border-current px-3 py-1 ${MICRO}`}>{t('fh_guardar_igual', 'Guardar igualmente')}</button>

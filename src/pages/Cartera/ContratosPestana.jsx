@@ -17,6 +17,7 @@
  *      /terceros?papel=inquilino · /companies/mine
  */
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { useParamUrl } from '../../hooks/useParamUrl';
 import { Link } from 'react-router-dom';
 import { Ban, Receipt, Pencil } from 'lucide-react';
 import Button from '../../components/UI/Button';
@@ -27,19 +28,33 @@ import {
   Campo, Casilla, AvisoError, Ayuda, SinDato, CLASE_INPUT, Recuadro, TablaTema, claseFila, TD, BotonFila, BotonAnadir, FilaVacia, VentanaModal,
 } from '../../components/UI/TemaPagina';
 import CampoFecha from '../../components/UI/CampoFecha';
+import PagosDistintos from './PagosDistintos';
 
 const hoy = () => new Date().toISOString().slice(0, 10);
 const euros = (v) => (v == null || v === '' ? null : formatImporte(v, ''));
 const fechaEs = (f) => (f ? f.split('-').reverse().join('/') : null);
+// Fecha de nacimiento del inquilino (15/12/2026): «AAAA-MM-DD» o la fecha completa que manda el servidor (hora local).
+const fechaNac = (f) => {
+  if (!f) return null;
+  if (/^\d{4}-\d{2}-\d{2}$/.test(String(f))) return fechaEs(String(f));
+  const d = new Date(f);
+  return Number.isNaN(d.getTime()) ? null : `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}/${d.getFullYear()}`;
+};
 const VACIO = {
   espacios: [], eleccion: '', modalidad_id: '', explotacion: 'TITULARES', arrendador_id: '', tipo_id: '', fecha_inicio: hoy(), fecha_fin: '',
-  renta_mensual: '', dia_pago: 1, forma_pago: 'TRANSFERENCIA', fianza_importe: '', fianza_depositada_en: '', tercero_id: '',
-  estado: 'VIGENTE', es_vivienda_habitual_inquilino: false, finalizado: false, notas: '',
+  renta_mensual: '', dia_pago: 1, forma_pago: 'TRANSFERENCIA', fianza_importe: '', fianza_depositada_en: '', fianza_devuelta: '', fianza_liquidada_anio: '', tercero_id: '',
+  estado: 'VIGENTE', es_vivienda_habitual_inquilino: false, finalizado: false, notas: '', suministros: '',
 };
 const VIGENTES = ['VIGENTE', 'PRORROGADO'];
+// Suministros del contrato (15/12/2026, petición del usuario).
+const SUMINISTROS = [['INCLUIDOS', 'Incluidos en el alquiler'], ['INQUILINO', 'Inquilino (los paga aparte)'], ['SIN_INFO', 'Sin info (no aparece en el contrato)']];
+// Código corto del espacio en el recuadro (15/12/2026): «MR-H1» → «H1».
+const corto = (codigo) => String(codigo || '').replace(/^[A-Z0-9]+-(?=.)/i, '');
 // «Finalizado» Sí/No (04/11/2026, petición del usuario): manda en el color, el orden y en quién
 // sale como inquilino actual. Un contrato está en curso si no está finalizado.
-const enCurso = (c) => Number(c.finalizado) !== 1;
+// 15/12/2026 (norma del usuario): manda en_curso, que calcula el backend: el último contrato de cada
+// espacio por fecha de inicio es vigente mientras no tenga fecha de salida (fin de contrato).
+const enCurso = (c) => (c.en_curso !== undefined ? Number(c.en_curso) === 1 : Number(c.finalizado) !== 1);
 
 async function pedir(url, opciones = {}) {
   const r = await apiFetch(url, { ...opciones, headers: { ...authHeaders(), ...(opciones.body ? { 'Content-Type': 'application/json' } : {}) } });
@@ -55,9 +70,9 @@ const docConTipo = (x) => {
 };
 const nombreTercero = (p) => p.razon_social || [p.nombre, p.apellidos].filter(Boolean).join(' ');
 
-export default function ContratosPestana({ propiedadId, propiedadNombre = '', espacios = [], puedeEscribir, preseleccion = null, onPreseleccionUsada, onCambio, documentos = null, version = 0 }) {
+export default function ContratosPestana({ propiedadId, propiedadNombre = '', espacios = [], puedeEscribir, preseleccion = null, onPreseleccionUsada, onCambio, documentos = null, version = 0, abrirContratoId = null }) {
   const { t } = useTmTr('Contratos');
-  const [vista, setVista] = useState('datos');   // 'datos' | 'documentos'
+  const [vista, setVista] = useParamUrl('sub_contratos', 'datos', ['datos', 'documentos']);   // en la dirección: F5 vuelve a ella (08/12/2026)
   const [contratos, setContratos] = useState(null);
   const [cat, setCat] = useState({ modalidades: [], tipos: [] });
   const [inquilinos, setInquilinos] = useState([]);
@@ -109,12 +124,30 @@ export default function ContratosPestana({ propiedadId, propiedadNombre = '', es
       arrendador_id: c.explotacion === 'ENTIDAD' ? c.arrendador_id : '', tipo_id: c.tipo_id, fecha_inicio: c.fecha_inicio, fecha_fin: c.fecha_fin || '',
       renta_mensual: c.renta_mensual, dia_pago: c.dia_pago, forma_pago: c.forma_pago, fianza_importe: c.fianza_importe ?? '',
       fianza_depositada_en: c.fianza_depositada_en || '', tercero_id: titular?.tercero_id || '', estado: c.estado,
+      fianza_devuelta: c.fianza_devuelta ?? '', fianza_liquidada_anio: c.fianza_liquidada_anio ?? '',
       es_vivienda_habitual_inquilino: Boolean(Number(c.es_vivienda_habitual_inquilino)), finalizado: Boolean(Number(c.finalizado)), notas: c.notas || '',
+      suministros: c.suministros || '',
       // Resto de partes (cotitulares, ocupantes, avalistas): se conservan al guardar (18/10/2026).
       info_partes: c.partes, fecha_rescision: c.fecha_rescision || '',
       otras_partes: c.partes.filter((p) => p.rol !== 'TITULAR').map((p) => ({ tercero_id: p.tercero_id || undefined, entidad_id: p.entidad_id || undefined, rol: p.rol })),
     });
   };
+
+  // Abrir un contrato al llegar (17/12/2026): enlace ⚠ de la hoja de Cálculos del IRPF (…&contrato=ID).
+  const abierto = useRef(null);
+  useEffect(() => {
+    if (!abrirContratoId || !contratos || abierto.current === abrirContratoId) return;
+    const c = contratos.find((x) => Number(x.id) === Number(abrirContratoId));
+    if (!c) return;
+    abierto.current = abrirContratoId;
+    setVista('datos');
+    editar(c);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [abrirContratoId, contratos]);
+
+  // Pagos distintos (17/12/2026): si se ha escrito un mes en «Pagos distintos» sin pulsar «Añadir», «Guardar»
+  // lo añade también (antes se perdía y parecía que no guardaba).
+  const refPagos = useRef(null);
 
   const ejecutar = async (fn) => {
     setOcupado(true); setError('');
@@ -136,6 +169,7 @@ export default function ContratosPestana({ propiedadId, propiedadNombre = '', es
       if (cuerpo.explotacion !== 'ENTIDAD') delete cuerpo.arrendador_id;
       if (recibos) { delete cuerpo.renta_mensual; delete cuerpo.fecha_inicio; }
       await pedir(`/propiedades/${propiedadId}/contratos${id ? `/${id}` : ''}`, { method: id ? 'PUT' : 'POST', body: JSON.stringify(cuerpo) });
+      if (id && refPagos.current) await refPagos.current.guardarPendiente();
       setForm(null);
     });
   };
@@ -262,19 +296,20 @@ export default function ContratosPestana({ propiedadId, propiedadNombre = '', es
             const sel = inquilinos.find((x) => String(x.id) === String(form.tercero_id));
             const salida = form.fecha_rescision || form.fecha_fin || '';
             const filas = (form.info_partes || []).length
-              ? form.info_partes.map((x) => ({ id: `p${x.id}`, rol: x.rol, nombre: x.nombre, documento: docConTipo(x), telefono: x.telefono, email: x.email, salida }))
-              : (sel ? [{ id: `t${sel.id}`, rol: 'TITULAR', nombre: nombreTercero(sel), documento: docConTipo(sel), telefono: sel.telefono, email: sel.email, salida }] : []);
+              ? form.info_partes.map((x) => ({ id: `p${x.id}`, rol: x.rol, nombre: x.nombre, documento: docConTipo(x), nacimiento: fechaNac(x.fecha_nacimiento), telefono: x.telefono, email: x.email, salida }))
+              : (sel ? [{ id: `t${sel.id}`, rol: 'TITULAR', nombre: nombreTercero(sel), documento: docConTipo(sel), nacimiento: fechaNac(sel.fecha_nacimiento), telefono: sel.telefono, email: sel.email, salida }] : []);
             return filas.length > 0 && (
               <div className="sm:col-span-full">
                 <TablaTema columnas={[
                   { texto: t('rol', 'Rol') }, { texto: t('nombre_apellidos', 'Nombre y apellidos') },
-                  { texto: t('nro_doc', 'Nro doc.') }, { texto: t('telefono', 'Teléfono') }, { texto: t('email', 'Email') }, { texto: t('fin_salida', 'Fin contrato/Salida') },
+                  { texto: t('nro_doc', 'Nro doc.') }, { texto: t('f_nacim', 'F. nacim.') }, { texto: t('telefono', 'Teléfono') }, { texto: t('email', 'Email') }, { texto: t('fin_salida', 'Fin contrato/Salida') },
                 ]}>
                   {filas.map((x, i) => (
                     <tr key={x.id} className={claseFila(i)}>
                       <td className={`${TD} text-xs font-black uppercase tracking-widest`}>{x.rol}</td>
                       <td className={TD}>{x.nombre || <SinDato />}</td>
                       <td className={`${TD} font-mono`}>{x.documento || <SinDato />}</td>
+                      <td className={`${TD} font-mono`}>{x.nacimiento || <SinDato />}</td>
                       <td className={`${TD} font-mono`}>{x.telefono || <SinDato />}</td>
                       <td className={TD}>{x.email || <SinDato />}</td>
                       <td className={`${TD} font-mono`}>{fechaEs(x.salida) || <SinDato />}</td>
@@ -311,6 +346,11 @@ export default function ContratosPestana({ propiedadId, propiedadNombre = '', es
           </Campo>
           <Campo etiqueta={t('fianza', 'Fianza (€)')}><input type="number" step="0.01" min="0" {...fc('fianza_importe')} className={CLASE_INPUT} /></Campo>
           <Campo etiqueta={t('fianza_en', 'Fianza depositada en')}><input maxLength={100} {...fc('fianza_depositada_en')} className={CLASE_INPUT} placeholder="INCASOL" /></Campo>
+          {/* Liquidación de la fianza a mano (17/12/2026, petición del usuario): lo devuelto y el año; si hay una «Fianza
+              devuelta» conciliada, manda la conciliación. Lo retenido es ingreso en la renta de ese año. */}
+          <Campo etiqueta={t('fianza_devuelta_campo', 'Fianza devuelta (€)')}><input type="number" step="0.01" min="0" {...fc('fianza_devuelta')} className={`${CLASE_INPUT} w-[12ch]`} /></Campo>
+          <Campo etiqueta={t('fianza_liquidada_anio', 'Año de liquidación de la fianza')}><input type="number" min="2000" max="2100" step="1" {...fc('fianza_liquidada_anio')} className={`${CLASE_INPUT} w-[8ch]`} /></Campo>
+          <Ayuda className="sm:col-span-full">{t('fianza_liquidacion_ayuda', 'Si en Conciliaciones hay una «Fianza devuelta» de este contrato, se toma de ahí. Si no, pon aquí lo devuelto (0 si no se devolvió) y el año: lo retenido cuenta como ingreso en la renta de ese año.')}</Ayuda>
           <Campo etiqueta={t('explotacion', 'Quién cobra')}>
             <select {...fc('explotacion')} className={CLASE_INPUT}>
               <option value="TITULARES">{t('expl_titulares', 'Los titulares, por su %')}</option>
@@ -328,7 +368,16 @@ export default function ContratosPestana({ propiedadId, propiedadNombre = '', es
           {/* Interruptor Sí/No, como «vivienda habitual» (04/11/2026, petición del usuario). */}
           <div className="flex items-end pb-1"><Casilla etiqueta={t('finalizado', 'Finalizado')} checked={form.finalizado} onChange={(v) => setForm((s) => ({ ...s, finalizado: v, fecha_rescision: v ? (s.fecha_rescision || hoy()) : '' }))} /></div>
           <div className="flex items-end pb-1 sm:col-span-2"><Casilla etiqueta={t('vivienda_habitual', 'Es la vivienda habitual del inquilino')} checked={form.es_vivienda_habitual_inquilino} onChange={(v) => setForm((s) => ({ ...s, es_vivienda_habitual_inquilino: v }))} /></div>
-          <Ayuda className="sm:col-span-full">{t('ayuda_contrato', 'El IVA y la retención salen de la modalidad. Si el inquilino no está en la lista, créalo en Gestión → Terceros.')}</Ayuda>
+          {/* Suministros (15/12/2026, petición del usuario): qué dice el contrato de luz, agua, gas e internet. */}
+          <Campo etiqueta={t('suministros', 'Suministros')}>
+            <select {...fc('suministros')} className={CLASE_INPUT}>
+              <option value="">{t('suministros_sin_revisar', '— Sin revisar —')}</option>
+              {SUMINISTROS.map(([v, txt]) => <option key={v} value={v}>{t(`suministros_${v.toLowerCase()}`, txt)}</option>)}
+            </select>
+          </Campo>
+          {/* Pagos distintos de la mensualidad (14/12/2026): solo con el contrato ya guardado. */}
+          {form.id && <PagosDistintos ref={refPagos} propiedadId={propiedadId} contratoId={form.id} puedeEscribir={puedeEscribir} />}
+          <Ayuda className="sm:col-span-full">{t('ayuda_contrato', 'El IVA y la retención salen de la modalidad. Si el inquilino no está en la lista, créalo en Gestión → Contactos.')}</Ayuda>
           <div className="flex justify-end gap-2 sm:col-span-full">
             <Button type="button" variant="secondary" onClick={() => setForm(null)}>{t('cancelar', 'Cancelar')}</Button>
             <Button type="submit" loading={ocupado}>{t('guardar', 'Guardar')}</Button>
@@ -337,11 +386,12 @@ export default function ContratosPestana({ propiedadId, propiedadNombre = '', es
         </div>
       )}
 
+      {/* Columnas (15/12/2026, petición del usuario): recuadro de 3 líneas (espacio, inicio, renta), inquilinos y
+          fecha fin (la real: la fecha en que terminó; vacía si sigue). Modalidad y recibos, al editar o en Recibos. */}
       <TablaTema columnas={[
-        { texto: '' }, { texto: t('col_que', 'Qué se alquila') }, { texto: t('inquilino', 'Inquilino') }, { texto: t('modalidad', 'Modalidad') },
-        { texto: t('col_fechas', 'Fechas') }, { texto: t('renta', 'Renta mensual (€)'), derecha: true }, { texto: t('col_recibos', 'Recibos'), derecha: true },
+        { texto: '' }, { texto: t('col_contrato', 'Contrato') }, { texto: t('inquilinos', 'Inquilinos') }, { texto: t('fecha_fin_real', 'Fecha fin') },
       ]}>
-        {!contratos.length && <FilaVacia columnas={7}>{t('vacio', 'Esta propiedad todavía no tiene contratos.')}</FilaVacia>}
+        {!contratos.length && <FilaVacia columnas={4}>{t('vacio', 'Esta propiedad todavía no tiene contratos.')}</FilaVacia>}
         {contratosOrdenados.map((c, i) => (
           <tr key={c.id} className={claseFila(i)}>
             <td className={`${TD} whitespace-nowrap`}>
@@ -349,26 +399,24 @@ export default function ContratosPestana({ propiedadId, propiedadNombre = '', es
               <Link to={`/cartera/recibos?contrato=${c.id}`} title={t('ver_recibos', 'Ver recibos')} aria-label={t('ver_recibos', 'Ver recibos')} className="inline-flex rounded-md p-1 transition-all hover:bg-surface-hover hover:text-on-surface-hover"><Receipt size={15} /></Link>
               {puedeEscribir && enCurso(c) && <BotonFila icono={<Ban size={15} />} titulo={`${t('finalizar', 'Finalizar')} ${queSeAlquila(c)}`} onClick={() => rescindir(c)} />}
             </td>
-            {/* Sin columna «Estado» (04/11/2026, petición del usuario): recuadro verde si no está finalizado y
-                rojo si lo está (campo «Finalizado», colores del tema success / destructive). */}
+            {/* Recuadro verde si no está finalizado y rojo si lo está (colores del tema). Tres líneas: espacio, inicio y renta. */}
             <td className={TD}>
-              <div title={`${t('finalizado', 'Finalizado')}: ${enCurso(c) ? t('no', 'No') : t('si', 'Sí')}`}
-                className={`inline-block rounded-lg border-2 px-3 py-1.5 ${enCurso(c) ? 'border-success bg-success text-on-success' : 'border-destructive bg-destructive text-on-destructive'}`}>
-                <span className="font-black">{queSeAlquila(c)}</span><div className="font-mono text-xs">{c.codigo}</div>
+              <div title={`${c.codigo} · ${queSeAlquila(c)} · ${t('finalizado', 'Finalizado')}: ${enCurso(c) ? t('no', 'No') : t('si', 'Sí')}`}
+                className={`inline-block rounded-lg border-2 px-3 py-1.5 select-text ${enCurso(c) ? 'border-success bg-success text-on-success' : 'border-destructive bg-destructive text-on-destructive'}`}>
+                <div className="font-black">{c.espacios.length ? c.espacios.map((e) => corto(e.codigo) || e.nombre).join(' + ') : t('entera', 'Propiedad entera')}</div>
+                <div className="font-mono text-xs">{fechaEs(c.fecha_inicio)}</div>
+                <div className="font-mono text-xs">{c.renta_mensual == null || c.renta_mensual === '' ? '' : Math.round(Number(c.renta_mensual)).toLocaleString('es-ES')} €</div>
               </div>
             </td>
             <td className={TD}>
               {c.partes.length ? c.partes.map((p) => (
                 <div key={p.id} className="mb-1 last:mb-0">
                   <div className="font-black tracking-tight">{p.nombre}{p.rol !== 'TITULAR' && <span className="ml-1 text-xs font-bold uppercase tracking-widest">· {p.rol}</span>}</div>
-                  <div className="font-mono text-xs">{[docConTipo(p), p.telefono, p.email].filter(Boolean).join(' · ') || <SinDato />}</div>
+                  <div className="font-mono text-xs">{[docConTipo(p), fechaNac(p.fecha_nacimiento) && `${t('f_nacim', 'F. nacim.')} ${fechaNac(p.fecha_nacimiento)}`, p.telefono, p.email].filter(Boolean).join(' · ') || <SinDato />}</div>
                 </div>
               )) : <SinDato />}
             </td>
-            <td className={TD}>{t(`mod_${String(c.modalidad_codigo).toLowerCase()}`, c.modalidad_nombre)}</td>
-            <td className={`${TD} font-mono`}>{fechaEs(c.fecha_inicio)} → {fechaEs(c.fecha_rescision || c.fecha_fin) || '…'}</td>
-            <td className={`${TD} text-right font-mono`}>{euros(c.renta_mensual)}</td>
-            <td className={`${TD} text-right font-mono`}>{c.recibos}</td>
+            <td className={`${TD} font-mono`}>{fechaEs(c.fecha_rescision) || <SinDato />}</td>
           </tr>
         ))}
       </TablaTema>

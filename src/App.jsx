@@ -1,5 +1,6 @@
 //App.jsx
 
+import AvisoSinConexion from './components/UI/AvisoSinConexion';
 import React, { useEffect } from "react";
 import {
   BrowserRouter as Router,
@@ -40,12 +41,14 @@ import UserSettings from "./pages/UserSettings";
 import ControlPanelPrototype from "./pages/ControlPanelPrototype";
 import MockupUserView from "./pages/MockupUserView";
 import BancosPage from './pages/Conta/Bancos/BancosPage'; // Nueva página unificada (Gestión)
-import ConciliacionPage from './pages/Procesos/ConciliacionPage'; // Nueva página de Procesos
+import ConciliacionesPage from './pages/Tesoreria/ConciliacionesPage'; // Tesorería ▸ Conciliaciones (13/12/2026)
 import GestionBancos from "./pages/Conta/Bancos/GestionBancos";
 import ExtractosPage from "./pages/Tesoreria/Extractos/ExtractosPage";
 import ExtractosLog from "./pages/Tesoreria/Extractos/ExtractosLog";
+import ExtractosFiscalesPage from "./pages/Tesoreria/Extractos/ExtractosFiscalesPage";
 import ProgramacionPage from "./pages/Tesoreria/Extractos/ProgramacionPage";
 import ExtractosBancariosPage from "./pages/Fiscalidad/ExtractosBancariosPage";
+import DocumentosIrpfPage from "./pages/Fiscalidad/DocumentosIrpfPage";
 import ParametrosFiscalesPage from "./pages/Fiscalidad/ParametrosFiscalesPage";
 import BancosCuentasPage from "./pages/Tesoreria/BancosCuentas/BancosCuentasPage";
 import MovimientosPage from "./pages/Tesoreria/MovimientosPage";
@@ -56,6 +59,8 @@ import CalendarioPage from "./pages/Gestion/CalendarioPage";
 import PropiedadesPage from "./pages/Cartera/PropiedadesPage";
 import RecibosPage from "./pages/Cartera/RecibosPage";
 import ContratosPage from "./pages/Cartera/ContratosPage";
+import FirmasPage from "./pages/Cartera/FirmasPage"; // Cartera ▸ Firmas (19/12/2026)
+import FirmarPage from "./pages/FirmarPage"; // «Leer y firmar»: página pública del firmante
 import IaPage from "./pages/Sistema/IaPage";
 import ParametrosSistemaPage from "./pages/Sistema/ParametrosSistemaPage";
 import ElegirIa from "./components/IA/ElegirIa";
@@ -109,6 +114,8 @@ function AppContent() {
 
   return (
     <>
+    {/* Aviso común «Conexión temporalmente interrumpida» (02/12/2026). */}
+    <AvisoSinConexion />
     <Router>
       <MainLayout>
         <Routes>
@@ -153,14 +160,8 @@ function AppContent() {
           {/* Bancos y cuentas se mudó a Tesorería el 21/08/2026. La ruta vieja
               se conserva redirigida: estaba en enlaces y marcadores. */}
           <Route path="/conta/bancos/cuentas" element={<Navigate to="/tesoreria/bancos" replace />} />
-          <Route
-            path="/procesos/conciliacion"
-            element={
-              <ProtectedRoute table="ban_transaction">
-                <ConciliacionPage />
-              </ProtectedRoute>
-            }
-          />
+          {/* Procesos ▸ Conciliación se sustituyó por Tesorería ▸ Conciliaciones (13/12/2026). */}
+          <Route path="/procesos/conciliacion" element={<Navigate to="/tesoreria/conciliaciones" replace />} />
 
           {/* Tesorería */}
           <Route
@@ -176,6 +177,15 @@ function AppContent() {
             element={
               <ProtectedRoute table="ban_transaction">
                 <ExtractosPage />
+              </ProtectedRoute>
+            }
+          />
+          {/* Tesorería ▸ Extractos fiscales (04/12/2026): los PDF para Hacienda por piso */}
+          <Route
+            path="/tesoreria/extractos-fiscales"
+            element={
+              <ProtectedRoute table="ban_crawler_log">
+                <ExtractosFiscalesPage />
               </ProtectedRoute>
             }
           />
@@ -202,6 +212,15 @@ function AppContent() {
             element={
               <ProtectedRoute table="im_property">
                 <ParametrosFiscalesPage />
+              </ProtectedRoute>
+            }
+          />
+          {/* Fiscalidad ▸ Documentos IRPF (05/12/2026): soporte de la Renta por piso y año */}
+          <Route
+            path="/fiscalidad/documentos-irpf"
+            element={
+              <ProtectedRoute table="im_property">
+                <DocumentosIrpfPage />
               </ProtectedRoute>
             }
           />
@@ -277,6 +296,15 @@ function AppContent() {
               </ProtectedRoute>
             }
           />
+          {/* Cartera → Firmas (19/12/2026): preparar, enviar y firmar documentos */}
+          <Route
+            path="/cartera/firmas"
+            element={
+              <ProtectedRoute table="m_signature_request">
+                <FirmasPage />
+              </ProtectedRoute>
+            }
+          />
           <Route path="/cartera/unidades" element={<Navigate to="/cartera/contratos" replace />} />
           <Route path="/cartera/activos" element={<Navigate to="/cartera/propiedades" replace />} />
           {/* Explorador de archivos (fase 0c, 30/09/2026): sustituye a «Documentación → Archivos» */}
@@ -298,6 +326,14 @@ function AppContent() {
             element={
               <ProtectedRoute table="ban_transaction">
                 <MovimientosPage />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/tesoreria/conciliaciones"
+            element={
+              <ProtectedRoute table="ban_conciliation">
+                <ConciliacionesPage />
               </ProtectedRoute>
             }
           />
@@ -371,7 +407,8 @@ function AppContent() {
 function App() {
   return (
     <TmTrProvider>
-      <AppContent />
+      {/* «Leer y firmar» (19/12/2026): el firmante no tiene sesión; ni menú ni petición de refresco. */}
+      {/^\/firmar\/?$/.test(window.location.pathname) ? <FirmarPage /> : <AppContent />}
     </TmTrProvider>
   );
 }

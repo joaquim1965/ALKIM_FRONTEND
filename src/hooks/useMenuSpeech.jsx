@@ -112,6 +112,7 @@ export default function useMenuSpeech() {
     const readSelectMovement = (event) => {
       if (!['ArrowUp', 'ArrowDown', 'Home', 'End'].includes(event.key)) return;
       if (!(event.target instanceof HTMLSelectElement)) return;
+      if (event.target.hasAttribute('data-lista-abierta')) return;   // ya lo lee la lista (utils/listaDesplegable)
       window.setTimeout(() => speakMenuLabel(labelFor(event.target), { rapido: true }), 0);
     };
 

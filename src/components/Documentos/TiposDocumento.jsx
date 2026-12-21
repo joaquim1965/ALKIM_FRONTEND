@@ -26,6 +26,8 @@ import { Campo, AvisoError, CLASE_INPUT, BotonFila, BotonAnadir } from '../UI/Te
 import { VentanaEmergente } from '../UI/ZonaArchivos';
 import { ordenArbol, moverTipo, subarbol, NIVEL_MAXIMO } from './ordenTipos';
 import { useStore } from '../../hooks/useStore';
+import { CASILLAS_IRPF, sinCasillaPropia, destinoIrpf, nombreCasillaIrpf } from '../../utils/casillasIrpf';
+import { Confirmar } from './VisorFactura';
 
 async function pedir(url, opciones = {}) {
   const r = await apiFetch(url, { ...opciones, headers: { ...authHeaders(), ...(opciones.body && !(opciones.body instanceof FormData) ? { 'Content-Type': 'application/json' } : {}) } });
@@ -37,7 +39,7 @@ async function pedir(url, opciones = {}) {
 // FACTURAS_PERIODICAS (15/10/2026): raíz de la pestaña Facturas; no se ve en ella y no se borra.
 // CONTRATOS_ALQUILER y CONTRATO_ARRENDAMIENTO (16/10/2026): raíz de Contratos → Documentos y el tipo que se lee.
 const PROTEGIDOS = ['SIN_CLASIFICAR', 'DNI', 'DNI_ANVERSO', 'DNI_REVERSO', 'FIRMA', 'CERT_DIGITAL', 'FACTURAS_PERIODICAS', 'CONTRATOS_ALQUILER', 'CONTRATO_ARRENDAMIENTO'];
-const VACIO = { nombre: '', obligatorio: false, caduca: false, meses_aviso: 2, confidencial: false, condicion: '' };
+const VACIO = { nombre: '', obligatorio: false, caduca: false, meses_aviso: 2, confidencial: false, condicion: '', casilla_irpf: '' };
 
 // `cuentas` (08/10/2026): { categoria_id: n } con los documentos que tiene la ficha abierta;
 // se ven entre paréntesis tras el nombre de cada tipo (sin `cuentas`, no se ven).
@@ -147,15 +149,21 @@ export default function TiposDocumento({ tabla, t, nombreCat, onCerrar, onCambio
     setAbierto(true);
   }, [tipos, editarCodigo, abierto]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const guardar = async (ev) => {
-    ev.preventDefault();
+  const [confirmarCasilla, setConfirmarCasilla] = useState(false);   // cambio de casilla IRPF de una carpeta (11/12/2026)
+  const guardar = async (ev, confirmado = false) => {
+    ev?.preventDefault?.();
     if (!form.nombre.trim()) return setError(t('falta_nombre_tipo', 'Indica el nombre del tipo.'));
     // Pestaña de un grupo cuya raíz aún no existe (p. ej. CONTRATOS antes de aplicar su migración, 16/10/2026):
     // el tipo se crearía fuera del grupo y no se vería aquí. Se avisa en lugar de crearlo.
     if (grupo && !raizGrupo) return setError(t('falta_raiz_grupo', 'Falta el grupo «{g}» en la base de datos: reinicia el backend para que se aplique su migración.').replace('{g}', grupo));
     setOcupado(true); setError('');
     try {
-      const cuerpo = JSON.stringify({ ...form, objeto_tabla: tabla, condicion: form.condicion || null });
+      // casilla_irpf solo si se ve el desplegable (si no, undefined: el servidor no la toca).
+      // Y solo si ha cambiado (11/12/2026): una carpeta sin elegir sigue con la relación de siempre.
+      const cambioCasilla = conCasillaIrpf && (form.id == null || (form.casilla_irpf || '') !== (form.casilla_irpf_inicial || ''));
+      // Cambiar la casilla de una carpeta que ya existe se confirma en una ventana (11/12/2026, petición del usuario).
+      if (cambioCasilla && form.id != null && !confirmado) { setOcupado(false); setConfirmarCasilla(true); return; }
+      const cuerpo = JSON.stringify({ ...form, casilla_irpf_inicial: undefined, objeto_tabla: tabla, condicion: form.condicion || null, casilla_irpf: cambioCasilla ? (form.casilla_irpf || null) : undefined });
       const r = await pedir(form.id ? `/files/categorias/${form.id}` : '/files/categorias', { method: form.id ? 'PUT' : 'POST', body: cuerpo });
       // «Pertenece a» (16/10/2026): el tipo va al final de la etiqueta elegida. Sin elegir,
       // es principal (en la pestaña de un grupo, principal dentro del grupo).
@@ -291,6 +299,9 @@ export default function TiposDocumento({ tabla, t, nombreCat, onCerrar, onCambio
       id: c.id, nombre: nombreCat(c), obligatorio: Boolean(Number(c.obligatorio)), caduca: Boolean(Number(c.caduca)),
       meses_aviso: c.meses_aviso || 2, confidencial: Boolean(Number(c.confidencial)), condicion: c.condicion || '',
       padreId: visible ? String(padre) : '', padreOriginal: padre,
+      // Casilla IRPF (10/12/2026): la elegida o, si no hay, la que se aplica hoy (la de siempre).
+      casilla_irpf: c.casilla_irpf || (c.casilla_irpf_efectiva && c.casilla_irpf_efectiva !== 'NO' ? c.casilla_irpf_efectiva : '') || '',
+      casilla_irpf_inicial: c.casilla_irpf || (c.casilla_irpf_efectiva && c.casilla_irpf_efectiva !== 'NO' ? c.casilla_irpf_efectiva : '') || '',
     });
   };
   // Etiquetas a las que puede pertenecer el tipo del formulario: todas las que se ven,
@@ -322,6 +333,21 @@ export default function TiposDocumento({ tabla, t, nombreCat, onCerrar, onCambio
     document.body.appendChild(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
+
+  /**
+   * Casilla IRPF (10/12/2026, petición del usuario): solo en los pisos y en las carpetas de Facturas que suman en una
+   * casilla (no en mejoras, muebles ni no computables, que se amortizan o no se deducen). Para un tipo nuevo, según la
+   * etiqueta a la que pertenece.
+   */
+  const RAIZ_FACTURAS = 'FACTURAS_PERIODICAS';
+  const conCasillaIrpf = (() => {
+    if (tabla !== 'im_property' || !form) return false;
+    const padre = form.padreId ? tipos.find((x) => String(x.id) === String(form.padreId)) : null;
+    const propio = form.id ? tipos.find((x) => Number(x.id) === Number(form.id)) : null;
+    const enFacturas = padre ? (padre.en_facturas || padre.codigo === RAIZ_FACTURAS) : Boolean(propio?.en_facturas);
+    const tipoH = (padre && padre.hacienda_defecto) || propio?.hacienda_defecto || null;
+    return enFacturas && !sinCasillaPropia(tipoH);
+  })();
 
   const casilla = (k, txt) => (
     <label className="flex items-center gap-2 text-sm font-bold">
@@ -369,6 +395,18 @@ export default function TiposDocumento({ tabla, t, nombreCat, onCerrar, onCambio
                 </select>
               </Campo>
             )}
+            {conCasillaIrpf && (
+              <div className="sm:col-span-2">
+                <Campo etiqueta={t('casilla_irpf', 'Casilla IRPF')}>
+                  <SelectLista value={form.casilla_irpf || ''} ariaLabel={t('casilla_irpf', 'Casilla IRPF')} onChange={(v) => setForm((f) => ({ ...f, casilla_irpf: String(v) }))} className={CLASE_INPUT}
+                    opciones={[
+                      ...(form.casilla_irpf ? [] : [{ value: '', label: '—' }]),
+                      ...CASILLAS_IRPF.map(([k, txt]) => ({ value: k, label: k === 'NO' ? t('casilla_irpf_ninguna', txt) : `${k} · ${txt}` })),
+                    ]} />
+                </Campo>
+                <p className="mt-1 text-xs font-bold select-text">{t('casilla_irpf_ayuda', 'Casilla de la declaración (capital inmobiliario) donde se suma el importe de las facturas de esta carpeta (solo las de gasto corriente).')}</p>
+              </div>
+            )}
             <div className="flex flex-wrap items-end gap-4">
               {!sinObligatorio && casilla('obligatorio', t('obligatorio', 'Obligatorio'))}
               {casilla('confidencial', t('confidencial_corto', 'Confidencial'))}
@@ -386,6 +424,13 @@ export default function TiposDocumento({ tabla, t, nombreCat, onCerrar, onCambio
               <Button type="submit" loading={ocupado} leftIcon={<Check size={16} />}>{t('guardar', 'Guardar')}</Button>
             </div>
           </form>
+        )}
+        {confirmarCasilla && form && (
+          <Confirmar t={t}
+            texto={t('casilla_irpf_confirmar', '¿Cambiar la casilla IRPF de «{n}» de «{a}» a «{b}»? Sus facturas (salvo las que tengan casilla propia) sumarán en la nueva casilla en las declaraciones que se calculen desde ahora.')
+              .replace('{n}', form.nombre).replace('{a}', form.casilla_irpf_inicial ? nombreCasillaIrpf(form.casilla_irpf_inicial, t) : '—').replace('{b}', form.casilla_irpf ? nombreCasillaIrpf(form.casilla_irpf, t) : '—')}
+            onAceptar={() => { setConfirmarCasilla(false); guardar(null, true); }}
+            onCancelar={() => setConfirmarCasilla(false)} />
         )}
 
         <div ref={tablaRef} className="overflow-x-auto rounded-2xl border border-border">
@@ -409,6 +454,7 @@ export default function TiposDocumento({ tabla, t, nombreCat, onCerrar, onCambio
                 {!sinObligatorio && <th className="px-3 py-2">{t('obligatorio', 'Obligatorio')}</th>}
                 <th className="px-3 py-2">{t('caduca_tipo', 'Caduca')}</th>
                 <th className="px-3 py-2">{t('confidencial_corto', 'Confidencial')}</th>
+                {tabla === 'im_property' && <th className="px-3 py-2">{t('casilla_irpf', 'Casilla IRPF')}</th>}
               </tr>
             </thead>
             <tbody>
@@ -445,6 +491,7 @@ export default function TiposDocumento({ tabla, t, nombreCat, onCerrar, onCambio
                   {!sinObligatorio && <td className="px-3 py-1.5">{Number(c.obligatorio) ? <Check size={16} aria-label={t('si', 'Sí')} /> : <X size={14} aria-label={t('no', 'No')} />}</td>}
                   <td className="px-3 py-1.5">{Number(c.caduca) ? `${t('si', 'Sí')}${c.meses_aviso ? ` · ${c.meses_aviso} m` : ''}` : ''}</td>
                   <td className="px-3 py-1.5">{Number(c.confidencial) ? t('si', 'Sí') : ''}</td>
+                  {tabla === 'im_property' && <td className="px-3 py-1.5 text-xs font-bold select-text">{destinoIrpf(c, t)}</td>}
                 </tr>
               ))}
             </tbody>

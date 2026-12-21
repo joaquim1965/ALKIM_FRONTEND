@@ -205,8 +205,8 @@ const VerifyPhone = () => {
             </Button>
 
             {!user?.telefono && (
-              <p className="text-center text-sm text-warning">
-                No tienes numero de telefono registrado en tu perfil.
+              <p className="text-center text-sm">
+                ⚠ No tienes numero de telefono registrado en tu perfil.
               </p>
             )}
           </div>

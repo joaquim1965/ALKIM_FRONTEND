@@ -431,6 +431,15 @@
   opacity: 0.5;
 }
 
+/* Bloqueada por el OK (08/12/2026, IRPF Datos): no cambia el fondo; solo el marco pasa a verde (el del OK). */
+.input-base.bloqueada-ok:disabled {
+  background-color: var(--color-input);
+  color: var(--color-on-input);
+  border-color: var(--color-success-border);
+  border-width: 2px;
+  opacity: 1;
+}
+
 .input-error {
   border-color: var(--color-input-invalid-border);
 }
@@ -644,7 +653,8 @@ select:-webkit-autofill:active {
 }
 
 .dropdown-menu {
-  @apply absolute z-50 mt-2 min-w-48 bg-surface1 text-on-surface1 border border-border rounded-md shadow-lg shadow-shadow/20 overflow-hidden;
+  /* Ancho: el de la opción más larga (20/12/2026, petición del usuario). */
+  @apply absolute z-50 mt-2 w-max max-w-[calc(100vw-1.5rem)] bg-surface1 text-on-surface1 border border-border rounded-md shadow-lg shadow-shadow/20 overflow-hidden;
 }
 
 .dropdown-item {
@@ -670,9 +680,12 @@ select:-webkit-autofill:active {
   color: var(--color-on-surface-hover);
 }
 
-.dropdown-item.is-active {
+.dropdown-item.is-active,
+.dropdown-item.is-active:hover:not(:disabled) {
+  /* Opción elegida (08/12/2026, petición del usuario): fondo azul del tema también con el ratón encima. */
   background-color: var(--color-primary);
   color: var(--color-on-primary);
+  font-weight: 900;
 }
 
 .dropdown-item:disabled {
@@ -931,6 +944,14 @@ select:not([multiple]):not([size]):not(.select-propia) {
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%23ffffff' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
 }
 
+/* Opción elegida en los desplegables nativos (<select>), como en SelectLista y Dropdown (08/12/2026, petición
+   del usuario): fondo azul del tema (primary) en lugar de subrayado. Cada navegador decide cuánto respeta. */
+select option:checked {
+  background: var(--color-primary) linear-gradient(0deg, var(--color-primary), var(--color-primary));
+  color: var(--color-on-primary);
+  font-weight: 900;
+}
+
 /* Rejilla de campos de formulario (06/10/2026): tantas columnas como quepan, cada una
    de al menos 11rem, para que fechas, NIF e importes se vean enteros (también con zoom).
    Sustituye a sm:grid-cols-4 / sm:grid-cols-6 en los formularios; un campo que ocupa
@@ -962,4 +983,39 @@ select:not([multiple]):not([size]):not(.select-propia) {
 }
 :root[data-theme="dark"] .pagina-auth input:-webkit-autofill {
   -webkit-text-fill-color: #ffffff !important;
+}
+
+/* Cursor de espera (12/12/2026, petición del usuario): mientras se prepara una descarga (p. ej. un ZIP), el cursor
+   del sistema de «ocupado» (la rueda que gira) en toda la página, también sobre botones y enlaces. utils/cursorEspera.js */
+html.cursor-espera, html.cursor-espera * {
+  cursor: wait !important;
+}
+
+/* Saldo negativo en el panel de Saldo (13/12/2026): el nombre de la cuenta parpadea.
+   Suave (no apaga del todo) y a 1 s. Con «reducir movimiento» del sistema, sin parpadeo:
+   subrayado grueso en su lugar. */
+@keyframes parpadeoUrgente {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.2; }
+}
+.parpadeo-urgente {
+  animation: parpadeoUrgente 1s ease-in-out infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .parpadeo-urgente {
+    animation: none;
+    text-decoration: underline;
+    text-decoration-thickness: 2px;
+  }
+}
+
+
+/* Fila marcada al clicarla, en todas las tablas y listas con claseFila (14/12/2026, petición del usuario).
+   La marca la pone utils/filaMarcada.js; el color es el de fila seleccionada del tema. Va en las celdas
+   también, por si alguna celda tiene su propio fondo. */
+tbody > tr[data-marcada="1"],
+tbody > tr[data-marcada="1"] > td,
+.fila-tema[data-marcada="1"] {
+  background-color: var(--color-table-row-selected) !important;
+  color: var(--color-on-table-row-selected) !important;
 }

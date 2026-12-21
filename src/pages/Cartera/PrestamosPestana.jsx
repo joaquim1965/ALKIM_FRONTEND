@@ -9,13 +9,14 @@
  * API: /propiedades/:id/prestamos[/:prestamo[/cuadro]] · /gestion-bancos/cuentas
  */
 import React, { useCallback, useEffect, useState } from 'react';
-import { Plus, Trash2, Table2, ClipboardPaste, Calculator } from 'lucide-react';
+import { Plus, Trash2, Table2, ClipboardPaste, Calculator, FileSpreadsheet } from 'lucide-react';
+import { excelHipoteca } from '../../utils/excelHipoteca';
 import Button from '../../components/UI/Button';
 import { apiFetch, authHeaders } from '../../services/api';
 import { useTmTr } from '../../contexts/TmTrContext';
 import { formatImporte, formatPorcentaje } from '../../utils/format';
 import {
-  Campo, Casilla, AvisoError, Ayuda, SinDato, CLASE_INPUT, Recuadro, TablaTema, claseFila, TD, BotonAnadir,
+  Campo, Casilla, AvisoError, AvisoAtencion, Ayuda, SinDato, CLASE_INPUT, Recuadro, TablaTema, claseFila, TD, BotonAnadir,
 } from '../../components/UI/TemaPagina';
 import CampoFecha from '../../components/UI/CampoFecha';
 
@@ -64,6 +65,7 @@ export default function PrestamosPestana({ propiedadId, puedeEscribir, version =
   const [form, setForm] = useState(null);
   const [abierto, setAbierto] = useState(null);      // id del préstamo con el cuadro a la vista
   const [rehacer, setRehacer] = useState(null);      // { prestamo, modo: 'pegar'|'calcular', texto, num_cuotas, tipo_interes }
+  const [completar, setCompletar] = useState(null);  // préstamo guardado con datos incompletos (02/12/2026)
   const [error, setError] = useState('');
   const [ocupado, setOcupado] = useState(false);
 
@@ -95,6 +97,29 @@ export default function PrestamosPestana({ propiedadId, puedeEscribir, version =
     if (!window.confirm(t('confirmar_borrar', '¿Borrar el préstamo «{alias}» y su cuadro?').replace('{alias}', l.alias))) return;
     try { await pedir(`/propiedades/${propiedadId}/prestamos/${l.id}`, { method: 'DELETE' }); await cargar(); }
     catch (e) { setError(e.message); }
+  };
+  const c = (k) => ({ value: completar?.[k] ?? '', onChange: (e) => setCompletar((s) => ({ ...s, [k]: e.target.value })) });
+  /** «Completar datos» (02/12/2026): la cuenta va al préstamo; con fecha, importe, interés y cuotas se calcula el cuadro. */
+  const guardarCompletar = async (ev) => {
+    ev.preventDefault();
+    setOcupado(true); setError('');
+    try {
+      const l = completar.prestamo;
+      const base = `/propiedades/${propiedadId}/prestamos/${l.id}`;
+      if (completar.cuenta_id && String(completar.cuenta_id) !== String(l.cuenta_id || '')) {
+        await pedir(base, { method: 'PUT', body: JSON.stringify({ cuenta_id: Number(completar.cuenta_id) }) });
+      }
+      const { fecha_inicio, importe_concedido, tipo_interes, num_cuotas } = completar;
+      const algo = [fecha_inicio, importe_concedido, tipo_interes, num_cuotas].some((x) => x !== '' && x != null);
+      if (algo) {
+        if (![fecha_inicio, importe_concedido, tipo_interes, num_cuotas].every((x) => x !== '' && x != null)) {
+          throw new Error(t('ayuda_completar', 'Con fecha, importe, interés y número de cuotas se calcula el cuadro de amortización.'));
+        }
+        await pedir(`${base}/cuadro`, { method: 'POST', body: JSON.stringify({ fecha_inicio, importe: Number(importe_concedido), tipo_interes: Number(tipo_interes), num_cuotas: Number(num_cuotas) }) });
+      }
+      setCompletar(null); await cargar();
+    } catch (e) { setError(e.message); }
+    finally { setOcupado(false); }
   };
   const guardarCuadro = async (ev) => {
     ev.preventDefault();
@@ -172,6 +197,27 @@ export default function PrestamosPestana({ propiedadId, puedeEscribir, version =
         </Recuadro>
       )}
 
+      {completar && (
+        <Recuadro as="form" onSubmit={guardarCompletar} className="grid gap-3 rejilla-campos">
+          <h3 className="font-black tracking-tight text-on-surface2 sm:col-span-full">{t('completar', 'Completar datos')} · {completar.prestamo.alias}</h3>
+          <Campo etiqueta={t('cuenta_cargo_opcional', 'Cuenta de cargo')} ancho="sm:col-span-2">
+            <select {...c('cuenta_id')} className={CLASE_INPUT}>
+              <option value="">{t('sin_cuenta', 'Sin cuenta (elegir después)')}</option>
+              {cuentas.map((x) => <option key={x.id} value={x.id}>{x.alias}{x.entidad_nombre ? ` · ${x.entidad_nombre}` : ''}{x.empresa_nombre ? ` · ${x.empresa_nombre}` : ''}</option>)}
+            </select>
+          </Campo>
+          <Campo etiqueta={t('fecha_inicio', 'Fecha de firma')}><CampoFecha {...c('fecha_inicio')} className={CLASE_INPUT} /></Campo>
+          <Campo etiqueta={t('importe', 'Importe concedido (€)')}><input type="number" step="0.01" min="0.01" {...c('importe_concedido')} className={`${CLASE_INPUT} font-mono`} /></Campo>
+          <Campo etiqueta={t('interes', 'Interés anual (%)')}><input type="number" step="0.001" min="0" max="30" {...c('tipo_interes')} className={`${CLASE_INPUT} font-mono`} /></Campo>
+          <Campo etiqueta={t('num_cuotas', 'Número de cuotas')}><input type="number" min="1" max="600" {...c('num_cuotas')} className={`${CLASE_INPUT} font-mono`} /></Campo>
+          <Ayuda className="sm:col-span-full">{t('ayuda_completar', 'Con fecha, importe, interés y número de cuotas se calcula el cuadro de amortización.')}</Ayuda>
+          <div className="flex justify-end gap-2 sm:col-span-full">
+            <Button type="button" variant="secondary" onClick={() => setCompletar(null)}>{t('cancelar', 'Cancelar')}</Button>
+            <Button type="submit" loading={ocupado}>{t('guardar', 'Guardar')}</Button>
+          </div>
+        </Recuadro>
+      )}
+
       {rehacer && (
         <Recuadro as="form" onSubmit={guardarCuadro} className="grid gap-3 rejilla-campos">
           <h3 className="font-black tracking-tight text-on-surface2 sm:col-span-full">
@@ -211,6 +257,9 @@ export default function PrestamosPestana({ propiedadId, puedeEscribir, version =
                   {t('cuota', 'Cuota')}: <span className="font-mono">{euros(l.cuota_mensual)}</span> ·{' '}
                   {t('desde_hasta', 'De {a} a {b}').replace('{a}', fecha(l.fecha_inicio)).replace('{b}', fecha(l.fecha_vencimiento))}
                 </p>
+                {(l.faltan || []).length > 0 && (
+                  <AvisoAtencion>{t('incompleto', 'Faltan datos: {f}').replace('{f}', l.faltan.join(', '))}</AvisoAtencion>
+                )}
                 {(l.partes || []).length > 0 && (
                   <p className="text-sm font-bold">
                     {ROLES.map(([rol, nombre]) => {
@@ -228,7 +277,15 @@ export default function PrestamosPestana({ propiedadId, puedeEscribir, version =
                 <Button size="xs" variant="outline" leftIcon={<Table2 size={15} />} onClick={() => setAbierto(abierto === l.id ? null : l.id)}>
                   {abierto === l.id ? t('ocultar_cuadro', 'Ocultar cuadro') : t('ver_cuadro', 'Ver cuadro')} ({(l.cuadro || []).length})
                 </Button>
+                {/* Excel de la hipoteca (14/12/2026, petición del usuario): hojas Real y Teoría, con los datos de este momento */}
+                {(l.cuadro || []).length > 0 && (
+                  <Button size="xs" variant="outline" leftIcon={<FileSpreadsheet size={15} />} title={t('excel_ayuda', 'Descargar el cuadro anual y las bonificaciones en Excel (hojas Real y Teoría)')}
+                    onClick={() => excelHipoteca(l)}>{t('excel', 'Excel')}</Button>
+                )}
                 {puedeEscribir && <>
+                  {(l.faltan || []).length > 0 && (
+                    <Button size="xs" variant="outline" onClick={() => setCompletar({ prestamo: l, cuenta_id: l.cuenta_id || '', fecha_inicio: fecha(l.fecha_inicio), importe_concedido: l.importe_concedido ?? '', tipo_interes: l.tipo_interes ?? '', num_cuotas: (l.cuadro || []).length || '' })}>{t('completar', 'Completar datos')}</Button>
+                  )}
                   <Button size="xs" variant="outline" leftIcon={<ClipboardPaste size={15} />} onClick={() => setRehacer({ prestamo: l, modo: 'pegar', texto: '' })}>{t('pegar_cuadro', 'Pegar cuadro del banco')}</Button>
                   <Button size="xs" variant="outline" leftIcon={<Calculator size={15} />} onClick={() => setRehacer({ prestamo: l, modo: 'calcular', num_cuotas: (l.cuadro || []).length || '', tipo_interes: l.tipo_interes })}>{t('recalcular', 'Recalcular cuadro')}</Button>
                   <Button size="xs" variant="outline" aria-label={t('borrar', 'Borrar')} onClick={() => borrar(l)}><Trash2 size={15} /></Button>

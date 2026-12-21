@@ -36,6 +36,21 @@ export const SaldoTranslations = {
     spanish: "Crear grupo", english: "Create group",
     catalan: "Crear grup", french: "Créer un groupe"
   },
+  grupo_renombrar: {
+    label: "Botón del lápiz: cambiar el nombre de un grupo (13/12/2026)",
+    spanish: "Cambiar el nombre", english: "Rename",
+    catalan: "Canviar el nom", french: "Renommer"
+  },
+  grupo_nombre_guardar: {
+    label: "Botón para guardar el nombre nuevo de un grupo",
+    spanish: "Guardar el nombre", english: "Save the name",
+    catalan: "Desar el nom", french: "Enregistrer le nom"
+  },
+  grupo_nombre_cancelar: {
+    label: "Botón para dejar el nombre como estaba",
+    spanish: "Cancelar", english: "Cancel",
+    catalan: "Cancel·lar", french: "Annuler"
+  },
   grupo_borrar: {
     label: "Botón de borrar grupo",
     spanish: "Rojo para borrar", english: "Red to delete",
@@ -214,5 +229,39 @@ export const SaldoTranslations = {
     label: "Error al cargar",
     spanish: "No se ha podido leer la situación.", english: "The position could not be read.",
     catalan: "No s'ha pogut llegir la situació.", french: "La situation n'a pas pu être lue."
+  },
+  mostrar_desactivadas: {
+    label: "Interruptor: ver en el panel las cuentas desactivadas (13/12/2026)",
+    spanish: "Mostrar las cuentas desactivadas", english: "Show deactivated accounts",
+    catalan: "Mostrar els comptes desactivats", french: "Afficher les comptes désactivés"
+  },
+  grupos_y_orden: {
+    label: "Título del editor de grupos en la configuración (13/12/2026)",
+    spanish: "Grupos y orden de las cuentas", english: "Groups and order of the accounts",
+    catalan: "Grups i ordre dels comptes", french: "Groupes et ordre des comptes"
+  },
+  grupos_ayuda: {
+    label: "Explicación del editor de grupos",
+    spanish: "Elige el grupo de cada cuenta y ordénalas con ▲ ▼. Los grupos salen en el panel en el orden de su número.",
+    english: "Choose the group of each account and sort them with ▲ ▼. Groups appear in the panel in the order of their number.",
+    catalan: "Tria el grup de cada compte i ordena'ls amb ▲ ▼. Els grups surten al panell en l'ordre del seu número.",
+    french: "Choisissez le groupe de chaque compte et triez-les avec ▲ ▼. Les groupes apparaissent dans l'ordre de leur numéro."
+  },
+  saldo_negativo: {
+    label: "Aviso de saldo por debajo de cero (13/12/2026)",
+    spanish: "saldo negativo", english: "negative balance",
+    catalan: "saldo negatiu", french: "solde négatif"
+  },
+  en_negativo: {
+    label: "Bloque de cuentas en negativo, arriba del panel (13/12/2026)",
+    spanish: "En negativo", english: "Overdrawn", catalan: "En negatiu", french: "À découvert"
+  },
+  voz_atencion: {
+    label: "Inicio del aviso de voz de cuentas en negativo",
+    spanish: "Atención", english: "Warning", catalan: "Atenció", french: "Attention"
+  },
+  menos: {
+    label: "Palabra para leer un importe negativo en voz alta",
+    spanish: "menos", english: "minus", catalan: "menys", french: "moins"
   },
 };

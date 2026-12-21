@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useTmTr } from '../../../contexts/TmTrContext';
 import { Card, Button, Badge, Spinner, Tooltip } from '../../../components/UI';
 import { PasswordInput } from '../../../components/UI/PasswordInput';
@@ -17,6 +17,7 @@ import AltaCuenta from './AltaCuenta';
 import { abrirPantallaRemota } from './PantallaRemota';
 import useEmpresaActiva, { esDeLaEmpresa } from '../../../hooks/useEmpresaActiva';
 import CampoFecha from '../../../components/UI/CampoFecha';
+import VentanaCarga from '../../../components/UI/VentanaCarga';
 
 /**
  * Tesorería → Extractos.
@@ -42,7 +43,6 @@ const ExtractosPage = () => {
   const [syncResult, setSyncResult] = useState(null);
   // Carga manual de un extracto bajado a mano. Un solo <input type="file">
   // oculto para toda la tabla; `cargaPara` recuerda de qué cuenta es.
-  const selectorFichero = useRef(null);
   const [cargaPara, setCargaPara] = useState(null);
   const [cargando, setCargando] = useState({});
   const [credentialModal, setCredentialModal] = useState(null);
@@ -265,16 +265,10 @@ const ExtractosPage = () => {
    * cuenta, tenga guion o no. El resultado sale en el mismo modal que una
    * descarga, porque la respuesta es la misma fila del registro.
    */
-  const elegirExtracto = (config) => {
-    setCargaPara(config);
-    if (selectorFichero.current) {
-      selectorFichero.current.value = '';
-      selectorFichero.current.click();
-    }
-  };
+  // Popup de carga (15/12/2026, petición del usuario): se arrastra el archivo o se elige con el explorador.
+  const elegirExtracto = (config) => setCargaPara(config);
 
-  const cargarExtracto = async (evento) => {
-    const fichero = evento.target.files?.[0];
+  const cargarExtracto = async (fichero) => {
     const config = cargaPara;
     if (!fichero || !config) return;
     const crid = config.crid;
@@ -292,10 +286,9 @@ const ExtractosPage = () => {
       setSyncResult({ status: 'success', log: res.data, crid, manual: true });
       fetchConfigs();
     } catch (err) {
-      setSyncResult({ status: 'error', log: { mensaje: err.message }, crid });
+      throw err;   // se enseña dentro del popup de carga, que sigue abierto
     } finally {
       setCargando(prev => ({ ...prev, [crid]: false }));
-      setCargaPara(null);
     }
   };
 
@@ -725,13 +718,15 @@ const ExtractosPage = () => {
 
   return (
     <div className="p-6">
-      <input
-        ref={selectorFichero}
-        type="file"
-        accept=".pdf,.xlsx,.xls,.q43,.n43,.txt,.aeb,application/pdf,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel"
-        className="hidden"
-        onChange={cargarExtracto}
-      />
+      {cargaPara && (
+        <VentanaCarga
+          titulo={`${t('upload_short', 'Cargar extracto')} · ${[cargaPara.banco_nombre, cargaPara.cuenta_alias].filter(Boolean).join(' ')}`}
+          accept=".pdf,.xlsx,.xls,.q43,.n43,.txt,.aeb,application/pdf,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel"
+          explicacion={t('help_upload', 'Importa un extracto bajado a mano (PDF, Excel o Norma 43) y lo guarda como los descargados.')}
+          onCargar={cargarExtracto}
+          onCerrar={() => setCargaPara(null)}
+        />
+      )}
       <header className="mb-6 flex flex-wrap items-center justify-between gap-4">
         <div className="flex items-center gap-4">
           <div className="rounded-2xl border-2 border-border bg-surface2 p-2.5 text-on-background shadow-sm">
@@ -1565,7 +1560,7 @@ const ExtractosPage = () => {
             )}
 
             {guionGuardado.avisos?.map((aviso) => (
-              <p key={aviso} className="mt-3 flex items-start gap-2 text-sm text-warning">
+              <p key={aviso} className="mt-3 flex items-start gap-2 text-sm">
                 <AlertCircle size={16} className="mt-0.5 shrink-0" /> {aviso}
               </p>
             ))}

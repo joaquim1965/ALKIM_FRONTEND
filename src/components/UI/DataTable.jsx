@@ -324,6 +324,10 @@ const FilterModal = ({ filterFields = [], filters, onApply, onClose }) => {
  * cabecera; el ancho queda guardado en este navegador (localStorage) y se recupera al volver a
  * entrar. Doble clic en el borde = volver al ancho automático.
  */
+// Columna estrecha (04/12/2026): `estrecha: true` en la columna → ancho de 3 cifras, sin
+// relleno lateral ni asa de arrastre (p. ej. la casilla «SEL» de Terceros).
+const ANCHO_ESTRECHA = { width: 'calc(3ch + 0.5rem)', minWidth: 'calc(3ch + 0.5rem)', maxWidth: 'calc(3ch + 0.5rem)' };
+
 export function DataTable({
     columns       = [],
     data          = [],
@@ -539,14 +543,14 @@ export function DataTable({
                                         onDragOver={e => { e.preventDefault(); onDragOver(col.id); }}
                                         onDrop={onDrop}
                                         onClick={() => handleSort(col.sortField)}
-                                        className={`relative px-4 py-2 font-bold whitespace-nowrap border-b border-border ${anchoFijo ? 'overflow-hidden' : ''}
+                                        className={`relative ${col.estrecha ? 'px-1 text-center' : 'px-4'} py-2 font-bold whitespace-nowrap border-b border-border ${anchoFijo ? 'overflow-hidden' : ''}
                                             outline-none select-none transition-colors
                                             ${col.sortField ? 'cursor-grab active:cursor-grabbing' : 'cursor-default'}
                                             ${idx < orderedCols.length - 1 ? 'border-r' : ''}
                                             group`}
-                                        style={{ color: sortField === col.sortField ? 'var(--color-on-table-header-active)' : 'var(--color-on-table-header)' }}>
+                                        style={{ color: sortField === col.sortField ? 'var(--color-on-table-header-active)' : 'var(--color-on-table-header)', ...(col.estrecha ? ANCHO_ESTRECHA : {}) }}>
                                         <span className="inline-flex items-center gap-2">
-                                            <GripVertical size={10} className="shrink-0 opacity-0 group-hover:opacity-100 transition-opacity"/>
+                                            {!col.estrecha && <GripVertical size={10} className="shrink-0 opacity-0 group-hover:opacity-100 transition-opacity"/>}
                                             {col.label}
                                             {col.sortField && (
                                                 <SortIcon state={sortField === col.sortField ? sortDir : null}/>
@@ -641,7 +645,7 @@ export function DataTable({
 
                                         {/* Celdas de datos */}
                                         {orderedCols.map((col, cidx) => (
-                                            <td key={col.id} className={`px-4 py-1.5 ${cidx < orderedCols.length - 1 ? 'border-r' : ''} border-border ${anchoFijo ? 'overflow-hidden text-ellipsis' : ''}`}>
+                                            <td key={col.id} style={col.estrecha ? ANCHO_ESTRECHA : undefined} className={`${col.estrecha ? 'px-1 text-center' : 'px-4'} py-1.5 ${cidx < orderedCols.length - 1 ? 'border-r' : ''} border-border ${anchoFijo ? 'overflow-hidden text-ellipsis' : ''}`}>
                                                 {col.render ? col.render(row) : (row[col.id] ?? '')}
                                             </td>
                                         ))}

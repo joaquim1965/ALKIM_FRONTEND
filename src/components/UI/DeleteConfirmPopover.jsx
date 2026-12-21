@@ -66,7 +66,7 @@ export function DeleteConfirmPopover({ message, onConfirm, onCancel, triggerRef 
             className="bg-surface1 border border-border rounded shadow-xl flex flex-col p-3 min-w-[200px] max-w-[280px] animate-fade-in"
         >
             <div className="flex items-start gap-2 mb-3">
-                <AlertTriangle size={16} className="text-warning flex-shrink-0 mt-0.5" />
+                <AlertTriangle size={16} className="flex-shrink-0 mt-0.5" />
                 <span className="text-sm text-on-surface1">{message}</span>
             </div>
             <div className="flex items-center justify-end gap-2">

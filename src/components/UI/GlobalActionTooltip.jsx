@@ -8,6 +8,10 @@ import { speakMenuLabel, hablarAlPasar, cancelarAlPasar } from '../../hooks/useM
 // pasar el ratón, sin dibujar recuadro (el texto ya se ve).
 const selector = '[data-speech-label], [title], button[aria-label], a[aria-label], [role="button"][aria-label], h1, h2, h3, legend, [data-speech-only]';
 const esTitulo = (el) => el?.matches?.('h1, h2, h3, legend, [data-speech-only]') && !el.hasAttribute('title') && !el.dataset.speechLabel;
+// Solo con data-speech-label (17/12/2026, petición del usuario: las opciones del menú no se leían, ni con el
+// panel flotante del menú colapsado): se leen en voz alta, pero sin dibujar recuadro (el texto ya se ve).
+const soloVoz = (el) => Boolean(el?.dataset?.speechLabel) && !el.hasAttribute('title') && !el.dataset.globalTooltipTitle
+  && !el.dataset.tooltip && !el.getAttribute('aria-label');
 
 export default function GlobalActionTooltip() {
   const [tooltip, setTooltip] = useState(null);
@@ -24,7 +28,8 @@ export default function GlobalActionTooltip() {
       return node.closest(selector);
     };
     const getText = (target) => target?.dataset.globalTooltipTitle || target?.dataset.tooltip || target?.getAttribute('title') || target?.getAttribute('aria-label')
-      || (esTitulo(target) ? String(target.innerText || '').split('\n').map((x) => x.trim()).filter(Boolean)[0]?.slice(0, 80) : '');
+      || (esTitulo(target) ? String(target.innerText || '').split('\n').map((x) => x.trim()).filter(Boolean)[0]?.slice(0, 80) : '')
+      || target?.dataset.speechLabel || '';
     const restoreTitle = () => {
       if (activeTarget?.dataset.globalTooltipTitle) {
         activeTarget.setAttribute('title', activeTarget.dataset.globalTooltipTitle);
@@ -47,7 +52,7 @@ export default function GlobalActionTooltip() {
         target.dataset.globalTooltipTitle = target.getAttribute('title');
         target.removeAttribute('title');
       }
-      if (esTitulo(target)) setTooltip(null);
+      if (esTitulo(target) || soloVoz(target)) setTooltip(null);
       else {
         const rect = target.getBoundingClientRect();
         const top = Math.min(window.innerHeight - 36, Math.max(8, rect.bottom + 8));
