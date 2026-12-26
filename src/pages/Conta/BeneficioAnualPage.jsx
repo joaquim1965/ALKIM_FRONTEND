@@ -61,8 +61,19 @@ const KPIS = [
   ['rent_neta', 'Rentabilidad neta', 'Net yield / Cap rate', '%', 'NOI ÷ precio de compra. Comparable con el «cap rate» del mercado.'],
   ['ltv', 'Deuda sobre el precio de compra', 'LTV', '%', 'Capital pendiente del préstamo a 31/12 ÷ precio de compra. Sobre el valor de mercado sería más bajo.'],
 ];
+// Indicadores que dependen de lo conciliado (ingresos, gastos e intereses): llevan ⚠ si el año tiene cargos sin conciliar.
+const KPIS_CONCILIADOS = new Set(['ingresos', 'opex', 'noi', 'ebitda', 'ebit', 'intereses', 'ebt', 'beneficio', 'fcf', 'margen_noi', 'dscr', 'rent_bruta', 'rent_neta']);
 function Indicadores({ t, k, anio }) {
   const [abierta, setAbierta] = useState(null);
+  // ⚠ detrás del importe (26/12/2026, petición del usuario), con el motivo en el globo (y leído en voz alta).
+  const aviso = (kx, clave) => {
+    if (!kx?.sin_conciliar || !KPIS_CONCILIADOS.has(clave)) return null;
+    const faltan = t('kpi_faltan', 'faltan {n} de {m} cargos por conciliar').replace('{n}', kx.sin_conciliar).replace('{m}', kx.cargos);
+    const texto = kx.fuente === 'renta'
+      ? `${t('no_conciliado', 'No conciliado')}: ${faltan}. ${t('kpi_de_la_renta', 'Importe de la declaración de la Renta (suma de los titulares).')}`
+      : `${t('no_conciliado', 'No conciliado')}: ${faltan}.`;
+    return <span className="ml-1 cursor-help font-sans" role="img" aria-label={texto} title={texto}>⚠</span>;
+  };
   const valor = (v, tipo) => (v == null ? '—' : tipo === '%' ? formatPorcentaje(v) : tipo === 'x' ? `${String(v).replace('.', ',')} x` : formatImporte(v));
   return (
     <section className="space-y-2">
@@ -82,8 +93,8 @@ function Indicadores({ t, k, anio }) {
                     </button>
                   </span>
                 </td>
-                <td className={`whitespace-nowrap px-2 py-1.5 text-right font-mono ${fuerte ? 'font-black' : ''}`}>{valor(k.actual?.[clave], tipo)}</td>
-                <td className="whitespace-nowrap px-2 py-1.5 text-right font-mono">{valor(k.anterior?.[clave], tipo)}</td>
+                <td className={`whitespace-nowrap px-2 py-1.5 text-right font-mono ${fuerte ? 'font-black' : ''}`}>{valor(k.actual?.[clave], tipo)}{aviso(k.actual, clave)}</td>
+                <td className="whitespace-nowrap px-2 py-1.5 text-right font-mono">{valor(k.anterior?.[clave], tipo)}{aviso(k.anterior, clave)}</td>
               </tr>
               {abierta === clave && (
                 <tr className={claseFila(i)}>

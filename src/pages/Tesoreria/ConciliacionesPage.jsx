@@ -1219,7 +1219,10 @@ function Panel({ id, version, t, alCambiar, alBc, alImputar, conceptos, idioma, 
 
 /** ¿Esta conciliación (o este concepto a mano) lleva «Gasto del año» y «Casilla IRPF»? Gastos sueltos: no facturas,
  * ni contratos, ni compensaciones, ni la cuota de comunidad (su casilla la pone su cálculo), ni el préstamo. */
-const conEfecto = (codigo, destino = 'NADA') => destino === 'NADA' && !COMPENSACION.includes(codigo) && !['CUOTA_COMUNIDAD', 'PRESTAMO', 'FACTURA'].includes(codigo);
+// Dividendos (26/12/2026, petición del usuario): son reparto del beneficio, no un gasto; el Beneficio anual los pone
+// aparte (services/beneficioAnual.js, DIVIDENDOS) y no restan nunca: sin «Gasto del año» ni casilla.
+const DIVIDENDOS = ['DIVIDENDO_DANI', 'DIVIDENDO_SOCIOS'];
+const conEfecto = (codigo, destino = 'NADA') => destino === 'NADA' && !COMPENSACION.includes(codigo) && !DIVIDENDOS.includes(codigo) && !['CUOTA_COMUNIDAD', 'PRESTAMO', 'FACTURA'].includes(codigo);
 /** Lo mismo para un ingreso (24/12/2026): los sueltos; no rentas, fianzas, reservas, traspasos ni compensaciones. */
 const conEfectoIngreso = (codigo, destino = 'NADA') => destino === 'NADA' && !COMPENSACION.includes(codigo)
   && !['RENTA', 'DEVOLUCION_RENTA', 'SUMINISTROS', 'RESERVA', 'RESERVA_NO_CONFIRMADA', 'FIANZA_COBRADA', 'INCASOL_RECUPERADA', 'TRASPASO_ENTRADA'].includes(codigo);
@@ -1270,6 +1273,7 @@ function comoCuentaGasto(k, t) {
   const nota = t('cuenta_nota', 'Solo nota: no resta en el beneficio ni va a la renta');
   const beneficio = t('cuenta_beneficio', 'Resta en el beneficio (gasto no deducible). No va a la renta');
   const renta = (c) => t('cuenta_renta', 'Resta en el beneficio y va a la renta, casilla {c}').replace('{c}', c || '—');
+  if (DIVIDENDOS.includes(k.codigo)) return t('cuenta_dividendo', 'Reparto del beneficio: no es un gasto, no resta en el beneficio ni va a la renta');
   if (k.efecto_beneficio === 'NADA') return nota;
   if (k.efecto_beneficio === 'BENEFICIO_RENTA') return renta(k.casilla_irpf);
   if (k.efecto_beneficio === 'BENEFICIO') return beneficio;
@@ -1779,13 +1783,14 @@ function ConceptosModal({ t, idioma, conceptos, onClose, alCambiar, nuevoSentido
               </label>
               <div className="flex min-w-0 flex-col gap-1">
                 <span className="select-text text-xs font-bold">{t('col_bc', 'B/Casilla')}</span>
-                {editando.sentido === 'GASTO' && (!editando.id || editando.efecto_editable || !editando.sistema) ? (
+                {editando.sentido === 'GASTO' && !DIVIDENDOS.includes(editando.codigo) && (!editando.id || editando.efecto_editable || !editando.sistema) ? (
                   <EfectoGasto t={t} valor={{ efecto: editando.efecto_beneficio || 'BENEFICIO', casilla: editando.casilla_irpf || '' }}
                     onChange={(v) => setEditando((x) => ({ ...x, efecto_beneficio: v.efecto, casilla_irpf: v.casilla }))} />
                 ) : (
                   <span className="select-text py-1 font-bold">
+                    {DIVIDENDOS.includes(editando.codigo) ? t('cuenta_dividendo', 'Reparto del beneficio: no es un gasto, no resta en el beneficio ni va a la renta') : (<>
                     {editando.bc === 'SÍ/*' ? t('bc_segun_factura', 'Según la factura') : (editando.bc || 'SÍ/-')}
-                    {' · '}{t('bc_lo_calcula', 'lo calcula el programa')}
+                    {' · '}{t('bc_lo_calcula', 'lo calcula el programa')}</>)}
                   </span>
                 )}
               </div>
