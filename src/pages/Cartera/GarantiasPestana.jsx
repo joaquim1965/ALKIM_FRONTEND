@@ -30,7 +30,7 @@ import VisorFactura from '../../components/Documentos/VisorFactura';
 import { TIPOS_HACIENDA } from '../../components/Documentos/DocumentosObjeto';
 import { apiFetch, authHeaders } from '../../services/api';
 import { useTmTr } from '../../contexts/TmTrContext';
-import { formatImporte } from '../../utils/format';
+import { formatImporte, textoAImporte } from '../../utils/format';
 import {
   Campo, AvisoError, AvisoOk, AvisoAtencion, CLASE_INPUT, Recuadro, TablaTema, TD, claseFila, BotonFila, BotonAnadir, FilaVacia, MICRO, Ayuda, VentanaModal,
 } from '../../components/UI/TemaPagina';
@@ -62,9 +62,11 @@ const REP_VACIA = { archivo_id: '', fecha: '', proveedor_nombre: '', descripcion
 const limpio = ({ id, equipo, finManual, conFactura, garantia_anios, ...resto }) => resto;
 /** Garantía en años (29/10/2026, petición del usuario): editable; se guarda en meses. 1,5 años = 18 meses. */
 const aniosDe = (meses) => (meses === '' || meses == null || Number.isNaN(Number(meses)) ? '' : String(Math.round((Number(meses) / 12) * 100) / 100).replace('.', ','));
-const mesesDe = (anios) => { const x = Number(String(anios).replace(',', '.')); return String(anios).trim() === '' || Number.isNaN(x) ? '' : String(Math.round(x * 12)); };
+const mesesDe = (anios) => { const x = textoAImporte(anios) ?? NaN; return String(anios).trim() === '' || Number.isNaN(x) ? '' : String(Math.round(x * 12)); };
 const conAnios = (f) => ({ ...f, garantia_anios: aniosDe(f.garantia_meses) });
-const numero = (v) => (v == null || v === '' ? null : Number(String(v).replace(',', '.')));
+const numero = (v) => (v == null || v === '' ? null : (textoAImporte(v) ?? NaN));
+// Importe al servidor (26/12/2026): número con punto decimal; lo que no es un número va tal cual y el servidor avisa.
+const importeEnvio = (v) => (v == null || String(v).trim() === '' ? '' : (textoAImporte(v) ?? v));
 const LECTURA_VACIA = { leyendo: '', avisos: [], leido_por: null, datos: null, subido: null };
 const aTexto = (v) => (v == null ? '' : String(v));
 const importeTexto = (v) => (v == null || v === '' ? '' : String(v).replace('.', ','));
@@ -303,7 +305,7 @@ export default function GarantiasPestana({ propiedadId, espacios = [], puedeEscr
     try {
       const { id } = bien;
       await renombrarDoc(bien.archivo_id);
-      await pedir(`/propiedades/${propiedadId}/garantias${id ? `/${id}` : ''}`, { method: id ? 'PUT' : 'POST', body: JSON.stringify(limpio(bien)) });
+      await pedir(`/propiedades/${propiedadId}/garantias${id ? `/${id}` : ''}`, { method: id ? 'PUT' : 'POST', body: JSON.stringify({ ...limpio(bien), importe: importeEnvio(bien.importe) }) });
       const extra = await datosHacienda({ archivo: bien.archivo_id, fecha: bien.fecha_compra, emisor: bien.proveedor_nombre, nif: bien.proveedor_nif, importe: bien.importe, concepto: bien.nombre });
       setBien(null); setLec(LECTURA_VACIA); setAviso(`${t('guardado', 'Guardado.')}${extra}`); await cargar();
     } catch (e) { setError(e.message); }
@@ -350,7 +352,7 @@ export default function GarantiasPestana({ propiedadId, espacios = [], puedeEscr
     try {
       const { id, equipo } = rep;
       await renombrarDoc(rep.archivo_id);
-      const cuerpo = { ...limpio(rep), ...(rep.conFactura ? {} : { importe: '' }) };
+      const cuerpo = { ...limpio(rep), importe: importeEnvio(rep.importe), ...(rep.conFactura ? {} : { importe: '' }) };
       await pedir(`/propiedades/${propiedadId}/garantias/${equipo}/reparaciones${id ? `/${id}` : ''}`, { method: id ? 'PUT' : 'POST', body: JSON.stringify(cuerpo) });
       const extra = rep.conFactura
         ? await datosHacienda({ archivo: rep.archivo_id, fecha: rep.fecha, emisor: rep.proveedor_nombre, importe: rep.importe, concepto: rep.descripcion })

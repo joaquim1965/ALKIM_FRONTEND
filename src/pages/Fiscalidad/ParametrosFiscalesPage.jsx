@@ -14,6 +14,7 @@ import Button from '../../components/UI/Button';
 import { apiFetch, authHeaders } from '../../services/api';
 import { useTmTr } from '../../contexts/TmTrContext';
 import { useStore } from '../../hooks/useStore';
+import { textoAImporte } from '../../utils/format';
 import {
   CabeceraPagina, Panel, CabeceraPanel, AvisoError, AvisoOk, CLASE_INPUT, TablaTema, claseFila, TD, BotonFila, MICRO, Ayuda,
 } from '../../components/UI/TemaPagina';
@@ -69,7 +70,7 @@ export default function ParametrosFiscalesPage() {
   const guardar = async () => {
     setGuardando(true); setError(''); setAviso('');
     try {
-      const cuerpo = Object.fromEntries(Object.entries(valores).map(([k, l]) => [k, l.map((x) => ({ desde: Number(x.desde) || DESDE_SIEMPRE, valor: Number(String(x.valor).replace(',', '.')) }))]));
+      const cuerpo = Object.fromEntries(Object.entries(valores).map(([k, l]) => [k, l.map((x) => ({ desde: Number(x.desde) || DESDE_SIEMPRE, valor: textoAImporte(x.valor) ?? NaN }))]));
       await pedir('/fiscal/parametros', { method: 'PUT', body: JSON.stringify(cuerpo) });
       setAviso(t('guardados', 'Parámetros guardados. Los cálculos los usan desde ahora.'));
       await cargar();

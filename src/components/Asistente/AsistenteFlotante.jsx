@@ -8,11 +8,16 @@
  *   · Si hay una fila elegida en la pantalla (p. ej. un movimiento en Conciliaciones), la pregunta se refiere a ella.
  *   · La conversación se recuerda por usuario en este navegador; «Nueva» la borra.
  *   · Las respuestas son texto seleccionable (lector de pantalla); los enlaces abren la pantalla de la app.
+ *   · «Soy Clip» (26/12/2026, petición del usuario): sin desplegable de IA; al pulsar el título se abre la lista de las IAs
+ *     con prioridad (la elegida, en azul). Al abrir saluda «Hola <nombre>. ¿En qué puedo ayudarte?» (y lo dice en voz alta),
+ *     y el micrófono deja preguntar hablando. Las respuestas NO se leen solas (26/12/2026, 2.ª petición): delante de cada
+ *     una hay un altavoz en un círculo; al pulsarlo se lee (y al pulsarlo otra vez, se para).
  * API: POST /asistente/chat { mensajes, contexto } → { respuesta, consultas, uso }.
  */
 import React, { useEffect, useRef, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
-import { MessageCircle, X, Send, RotateCcw, Minus, Maximize2, Move } from 'lucide-react';
+import { Bot, X, Send, RotateCcw, Minus, Maximize2, Move, Mic, MicOff, Volume2, Square } from 'lucide-react';
+import { speakMenuLabel } from '../../hooks/useMenuSpeech';
 import { apiFetch, authHeaders } from '../../services/api';
 import { useStore } from '../../hooks/useStore';
 import { useTmTr } from '../../contexts/TmTrContext';
@@ -37,6 +42,9 @@ function reducir(fichero) {
     lector.readAsDataURL(fichero);
   });
 }
+
+/** Texto sin marcas, para leerlo en voz alta. */
+const sinMarcas = (t) => String(t || '').replace(/\[([^\]]+)\]\([^)\s]+\)/g, '$1').replace(/\*\*/g, '').replace(/^\s*[-*•#]+\s*/gm, '').trim();
 
 /** Texto con **negrita**, [enlaces](/ruta) y listas «- », sin HTML. */
 function Texto({ texto }) {
@@ -70,6 +78,7 @@ export default function AsistenteFlotante() {
   const user = useStore((s) => s.user);
   const fila = useStore((s) => s.filaAsistente);
   const setFila = useStore((s) => s.setFilaAsistente);
+  const idioma = useStore((s) => s.language);
   const { pathname, search } = useLocation();
   const clave = `asistente.${user?.id ?? user?.uid ?? 'anonimo'}`;
   const registrado = Boolean(user) && Number(user.verif_eml) === 1 && Number(user.verif_tel) === 1;
@@ -137,7 +146,21 @@ export default function AsistenteFlotante() {
       setIaId(conPrioridad[0] ? String(conPrioridad[0].id) : '');
     }).catch(() => {});
   }, [abierto]);
-  const elegirIa = (v) => setIaId(v);
+  const [menuIa, setMenuIa] = useState(false);
+  const cajaIa = useRef(null);
+  useEffect(() => {
+    if (!menuIa) return undefined;
+    const fuera = (e) => { if (!cajaIa.current?.contains(e.target)) setMenuIa(false); };
+    const esc = (e) => { if (e.key === 'Escape') setMenuIa(false); };
+    document.addEventListener('pointerdown', fuera); document.addEventListener('keydown', esc);
+    return () => { document.removeEventListener('pointerdown', fuera); document.removeEventListener('keydown', esc); };
+  }, [menuIa]);
+  const elegirIa = (v) => { setIaId(v); setMenuIa(false); };
+  const iaActual = ias.find((x) => String(x.id) === String(iaId));
+  // Saludo con el nombre (sin apellidos) y, al abrir con la conversación vacía, se dice en voz alta.
+  const nombre = String(user?.nombre || '').trim().split(/\s+/)[0];
+  const saludo = `${t('hola', 'Hola')}${nombre ? ` ${nombre}` : ''}. ${t('en_que_ayudo', '¿En qué puedo ayudarte?')}`;
+  useEffect(() => { if (abierto && !mensajes.length) speakMenuLabel(saludo); }, [abierto]); // eslint-disable-line react-hooks/exhaustive-deps
   const primera = () => setIaId(ias[0] ? String(ias[0].id) : '');   // pegadas del portapapeles (24/12/2026), solo para la próxima pregunta
   const [pensando, setPensando] = useState(false);
   const [error, setError] = useState('');
@@ -158,8 +181,9 @@ export default function AsistenteFlotante() {
   useEffect(() => { fin.current?.scrollIntoView({ block: 'end' }); }, [mensajes, pensando, abierto]);
   useEffect(() => { if (abierto) campo.current?.focus(); }, [abierto]);
 
-  const enviar = async () => {
-    const q = texto.trim() || (imagenes.length ? '¿Qué ves en la imagen? Relaciónalo con mis datos si puedes.' : '');
+  const porVoz = useRef(false);
+  const enviar = async (dictada) => {
+    const q = (typeof dictada === 'string' ? dictada.trim() : '') || texto.trim() || (imagenes.length ? '¿Qué ves en la imagen? Relaciónalo con mis datos si puedes.' : '');
     if (!q || pensando) return;
     const fotos = imagenes;
     const nuevos = [...mensajes, { role: 'user', content: q, fila: fila?.texto || null, fotos }];
@@ -172,7 +196,46 @@ export default function AsistenteFlotante() {
       const b = await r.json().catch(() => ({}));
       if (!r.ok || b.success === false) throw new Error(b.message || `Error ${r.status}`);
       setMensajes((m) => [...m, { role: 'assistant', content: b.respuesta, uso: b.uso, ia: b.proveedor || b.modelo, cambios: b.cambios || [] }]);
-    } catch (e) { setError(e.message); } finally { setPensando(false); }
+    } catch (e) { setError(e.message); } finally { setPensando(false); porVoz.current = false; }
+  };
+
+  // Preguntar hablando (26/12/2026): el dictado del navegador (Chrome/Edge), sin instalar nada. Lo que se oye va al
+  // cuadro de texto y, al callar, se envía solo.
+  const Reconocer = typeof window !== 'undefined' ? (window.SpeechRecognition || window.webkitSpeechRecognition) : null;
+  const [escuchando, setEscuchando] = useState(false);
+  const oido = useRef(null);
+  const hablar = () => {
+    if (!Reconocer) return;
+    if (escuchando) { oido.current?.stop(); return; }
+    try { window.speechSynthesis?.cancel(); } catch { /* sin voz */ }
+    const r = new Reconocer();
+    r.lang = { es: 'es-ES', ca: 'ca-ES', en: 'en-GB', fr: 'fr-FR' }[idioma] || 'es-ES';
+    r.interimResults = true; r.continuous = false;
+    let dicho = '';
+    r.onresult = (e) => { dicho = [...e.results].map((x) => x[0].transcript).join(' '); setTexto(dicho); };
+    r.onerror = (e) => { if (e.error !== 'no-speech' && e.error !== 'aborted') setError(t('voz_error', 'No se ha podido oír el micrófono.')); };
+    r.onend = () => { setEscuchando(false); oido.current = null; if (dicho.trim()) { porVoz.current = true; enviar(dicho); } };
+    oido.current = r; setEscuchando(true); setError('');
+    try { r.start(); } catch { setEscuchando(false); }
+  };
+  useEffect(() => () => { oido.current?.abort?.(); }, []);
+
+  // Altavoz de cada respuesta: lee esa respuesta (aunque los sonidos de la barra estén apagados: se ha pedido).
+  const [leyendo, setLeyendo] = useState(null);
+  useEffect(() => {
+    if (leyendo == null) return undefined;
+    const reloj = setInterval(() => { if (!window.speechSynthesis?.speaking && !window.speechSynthesis?.pending) setLeyendo(null); }, 500);
+    return () => clearInterval(reloj);
+  }, [leyendo]);
+  const leer = (i, textoLeer) => {
+    if (!('speechSynthesis' in window)) return;
+    window.speechSynthesis.cancel();
+    if (leyendo === i) { setLeyendo(null); return; }
+    const u = new SpeechSynthesisUtterance(sinMarcas(textoLeer));
+    u.lang = { es: 'es-ES', ca: 'ca-ES', en: 'en-GB', fr: 'fr-FR' }[idioma] || 'es-ES';
+    u.rate = 1.5;   // un 50 % más rápida (26/12/2026, petición del usuario)
+    setTimeout(() => { try { window.speechSynthesis.cancel(); window.speechSynthesis.speak(u); } catch { /* sin voz */ } }, 80);
+    setLeyendo(i);
   };
 
   // «Aplicar» / «Descartar» un cambio preparado por la IA (solo sysadmin). El resultado se guarda en la tarjeta.
@@ -193,26 +256,42 @@ export default function AsistenteFlotante() {
     <>
       {!abierto && (
         <button type="button" onPointerDown={pulsarBoton} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setAbierto(true); } }}
-          aria-label={t('abrir2', 'Asistente: pregunta a la IA (arrastra para llevarlo a otra esquina)')} title={t('abrir2', 'Asistente: pregunta a la IA (arrastra para llevarlo a otra esquina)')}
+          aria-label={t('abrir3', 'Clip, tu asistente: pulsa para preguntar (arrastra para llevarlo a otra esquina)')} title={t('abrir3', 'Clip, tu asistente: pulsa para preguntar (arrastra para llevarlo a otra esquina)')}
           style={arrastreBoton ? { left: arrastreBoton.x, top: arrastreBoton.y, touchAction: 'none' } : { touchAction: 'none' }}
           className={`fixed ${arrastreBoton ? 'cursor-grabbing' : ESQUINAS[esquina]} z-[60] grid h-14 w-14 place-items-center rounded-full border-2 border-white bg-primary text-on-primary shadow-lg hover:bg-primary-hover`}>
-          <MessageCircle size={26} aria-hidden="true" />
+          <Bot size={28} aria-hidden="true" />
         </button>
       )}
       {abierto && (
         <section ref={ventana} aria-label={t('titulo', 'Asistente')}
           style={pos ? { left: pos.x, top: pos.y, maxHeight: `calc(100vh - ${pos.y}px - 0.5rem)` } : undefined}
           className={`fixed z-[60] flex ${minimizada ? '' : 'h-[75vh]'} w-[min(30rem,calc(100vw-2rem))] flex-col rounded-2xl border-2 border-white bg-surface1 text-on-surface1 shadow-xl ${pos ? '' : sitioVentana}`}>
-          <header className={`flex items-center gap-2 px-3 py-2 ${minimizada ? '' : 'border-b border-border'}`}>
+          <header className={`flex items-center gap-2 px-3 py-1 ${minimizada ? '' : 'border-b border-border'}`}>
             <button type="button" onPointerDown={arrastrar} onDoubleClick={recolocar} aria-label={t('mover', 'Mover la ventana (arrastra; doble clic: a su sitio)')} title={t('mover', 'Mover la ventana (arrastra; doble clic: a su sitio)')}
               className="cursor-move touch-none rounded p-1 hover:bg-surface-hover"><Move size={16} aria-hidden="true" /></button>
-            <h2 className="select-text text-base font-black">{t('titulo', 'Asistente')}</h2>
-            <select value={iaId} onChange={(e) => elegirIa(e.target.value)} aria-label={t('elegir_ia', 'IA que responde')} title={t('elegir_ia', 'IA que responde')}
-              className="input-base min-w-0 flex-1 py-0.5 text-xs font-bold" style={{ maxWidth: `calc(${Math.max(14, ...ias.map((x) => String(x.nombre).length + 3))}ch + 2.5rem)` }}>
-              {!ias.length && <option value="">{t('ia_automatica', 'IA automática')}</option>}
-              {ias.map((x) => <option key={x.id} value={x.id}>{x.prioridad}. {x.nombre}</option>)}
-            </select>
-            <span className="flex-1 select-text text-xs font-bold">{escritura ? t('lectura_escritura', 'consulta y cambios') : t('solo_lectura', 'solo consulta')}</span>
+            {/* «Soy Clip»: al pulsarlo se abre la lista de IAs (la elegida, en azul). Debajo, la IA que responde y el modo. */}
+            <div ref={cajaIa} className="relative min-w-0 flex-1">
+              <button type="button" onClick={() => setMenuIa((v) => !v)} aria-haspopup="listbox" aria-expanded={menuIa}
+                title={t('cambiar_ia', 'Pulsa para elegir la IA que responde')} className="max-w-full rounded px-1 text-left leading-tight hover:bg-surface-hover">
+                <h2 className="select-text text-base font-black leading-tight">{t('soy_clip', 'Soy Clip. Tu asistente')}</h2>
+                <span className="block select-text truncate text-xs font-bold leading-tight">{iaActual ? `${iaActual.prioridad}. ${iaActual.nombre}` : t('ia_automatica', 'IA automática')} · {escritura ? t('lectura_escritura', 'consulta y cambios') : t('solo_lectura', 'solo consulta')}</span>
+              </button>
+              {menuIa && ias.length > 0 && (
+                <ul role="listbox" aria-label={t('elegir_ia', 'IA que responde')} className="absolute left-0 top-full z-10 mt-1 w-max space-y-0.5 rounded-lg border-2 border-white bg-surface1 p-1 shadow-xl">
+                  {ias.map((x) => {
+                    const sel = String(x.id) === String(iaId);
+                    return (
+                      <li key={x.id} role="option" aria-selected={sel}>
+                        <button type="button" onClick={() => elegirIa(String(x.id))} onMouseEnter={() => speakMenuLabel(x.nombre, { rapido: true })}
+                          className={`block w-full whitespace-nowrap rounded px-2 py-1 text-left text-sm font-bold ${sel ? 'bg-primary text-on-primary' : 'hover:bg-surface-hover'}`}>
+                          {x.prioridad}. {x.nombre}
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+            </div>
             <button type="button" onClick={() => { setMensajes([]); setError(''); primera(); }} title={t('nueva', 'Nueva conversación')} aria-label={t('nueva', 'Nueva conversación')}
               className="rounded p-1 hover:bg-surface-hover"><RotateCcw size={16} aria-hidden="true" /></button>
             <button type="button" onClick={() => setMinimizada((v) => !v)} title={minimizada ? t('restaurar', 'Abrir otra vez') : t('minimizar', 'Minimizar')}
@@ -224,22 +303,24 @@ export default function AsistenteFlotante() {
           {!minimizada && (<>
           <div className="custom-scrollbar flex-1 space-y-3 overflow-y-auto p-3 text-sm" aria-live="polite">
             {!mensajes.length && (
-              <div className="select-text space-y-1">
-                <p className="font-bold">{t('bienvenida', 'Pregúntame sobre tus datos. Por ejemplo:')}</p>
-                <p>• {t('ej1', '¿Hay gastos de gas en MR este año?')}</p>
-                <p>• {t('ej2', '¿Qué puede ser este gasto del banco? (con un movimiento elegido)')}</p>
-                <p>• {t('ej3', '¿Qué facturas de SO faltan por conciliar?')}</p>
-                <p className="pt-2 text-xs">{escritura
-                  ? t('aviso_datos_escritura', 'Para responder, la app envía a la IA elegida arriba solo los datos que consulta, sin IBAN ni tarjetas completos. Si le pides un cambio, te lo deja preparado: no se hace hasta que pulsas «Aplicar».')
-                  : t('aviso_datos3', 'Para responder, la app envía a la IA elegida arriba solo los datos que consulta, sin IBAN ni tarjetas completos. No cambia nada.')}</p>
-              </div>
+              <p className="select-text text-base font-bold">{saludo}</p>
             )}
             {mensajes.map((m, i) => (
               <div key={i} className={m.role === 'user' ? 'ml-8 rounded-xl border border-border bg-surface2 p-2 text-on-surface2' : 'mr-4 space-y-1'}>
                 {m.role === 'user' && m.fila && <p className="select-text text-xs font-bold">↳ {m.fila}</p>}
                 {m.fotos?.length > 0 && <div className="mb-1 flex flex-wrap gap-1">{m.fotos.map((u, j) => <img key={j} src={u} alt={t('imagen_pegada', 'Imagen pegada')} className="h-16 rounded border border-border object-cover" />)}</div>}
                 {!m.fotos?.length && m.nfotos > 0 && <p className="select-text text-xs">🖼 {t('n_imagenes', '{n} imagen(es)').replace('{n}', m.nfotos)}</p>}
-                {m.role === 'user' ? <p className="select-text whitespace-pre-wrap">{m.content}</p> : <Texto texto={m.content} />}
+                {m.role === 'user' ? <p className="select-text whitespace-pre-wrap">{m.content}</p> : (
+                  <div className="flex items-start gap-2">
+                    {/* Sin globo ni voz al pasar por encima (data-sin-voz, 26/12/2026): solo lee al pulsarlo. */}
+                    <button type="button" data-sin-voz onClick={() => leer(i, m.content)} aria-pressed={leyendo === i}
+                      aria-label={leyendo === i ? t('parar_lectura', 'Parar la lectura') : t('leer_respuesta', 'Leer la respuesta en voz alta')}
+                      className={`mt-0.5 grid h-7 w-7 shrink-0 place-items-center rounded-full border-2 border-white ${leyendo === i ? 'bg-primary text-on-primary' : 'hover:bg-surface-hover'}`}>
+                      {leyendo === i ? <Square size={12} aria-hidden="true" /> : <Volume2 size={14} aria-hidden="true" />}
+                    </button>
+                    <div className="min-w-0 flex-1"><Texto texto={m.content} /></div>
+                  </div>
+                )}
                 {(m.cambios || []).map((c) => (
                   <div key={c.token} className="space-y-1 rounded-xl border-2 border-white p-2">
                     <p className="select-text text-xs font-black">
@@ -269,7 +350,7 @@ export default function AsistenteFlotante() {
             ))}
             {pensando && <p className="select-text font-bold">{t('pensando', 'Consultando tus datos…')}</p>}
             {error && <p role="alert" className="select-text font-bold text-destructive-text">⚠ {error}</p>}
-            {error && ias.length > 1 && <p className="select-text text-xs font-bold">{t('cambia_ia', 'Puedes elegir otra IA en la lista de arriba y volver a preguntar.')}</p>}
+            {error && ias.length > 1 && <p className="select-text text-xs font-bold">{t('cambia_ia2', 'Pulsa «Soy Clip» arriba para elegir otra IA y vuelve a preguntar.')}</p>}
             <div ref={fin} />
           </div>
           {fila && (
@@ -297,6 +378,13 @@ export default function AsistenteFlotante() {
               // Más alto (24/12/2026, petición del usuario): crece solo con el texto (hasta 12rem) y se puede estirar con la esquina.
               onInput={(e) => { const c = e.currentTarget; c.style.height = 'auto'; c.style.height = `${Math.min(c.scrollHeight + 2, 192)}px`; }}
               className="input-base max-h-[24rem] min-h-[2.5rem] flex-1 resize-y" aria-label={t('pregunta', 'Pregunta')} />
+            {Reconocer && (
+              <button type="button" onClick={hablar} aria-pressed={escuchando}
+                aria-label={escuchando ? t('escuchando', 'Te escucho… (pulsa para parar)') : t('hablar', 'Preguntar hablando')} title={escuchando ? t('escuchando', 'Te escucho… (pulsa para parar)') : t('hablar', 'Preguntar hablando')}
+                className={`grid h-10 w-10 place-items-center rounded-full border-2 border-white ${escuchando ? 'bg-primary text-on-primary' : 'hover:bg-surface-hover'}`}>
+                {escuchando ? <MicOff size={18} aria-hidden="true" /> : <Mic size={18} aria-hidden="true" />}
+              </button>
+            )}
             <button type="submit" disabled={pensando || (!texto.trim() && !imagenes.length)} aria-label={t('enviar', 'Enviar')} title={t('enviar', 'Enviar')}
               className="grid h-10 w-10 place-items-center rounded-full bg-primary text-on-primary hover:bg-primary-hover disabled:opacity-50"><Send size={18} aria-hidden="true" /></button>
           </form>

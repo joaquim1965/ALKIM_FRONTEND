@@ -21,7 +21,7 @@ import CampoFecha from '../../components/UI/CampoFecha';
 import { apiFetch, authHeaders } from '../../services/api';
 import { useTmTr } from '../../contexts/TmTrContext';
 import { Panel, AvisoError, CLASE_INPUT, BotonFila, VentanaModal } from '../../components/UI/TemaPagina';
-import { formatImporte } from '../../utils/format';
+import { formatImporte, textoAImporte } from '../../utils/format';
 import VentanaCarga from '../../components/UI/VentanaCarga';
 
 const fechaEs = (f) => (f ? String(f).slice(0, 10).split('-').reverse().join('/') : '');
@@ -29,13 +29,16 @@ const fechaEs = (f) => (f ? String(f).slice(0, 10).split('-').reverse().join('/'
 const NUM = new Intl.NumberFormat('es-ES', { minimumFractionDigits: 2, maximumFractionDigits: 2, useGrouping: 'always' });
 const ENTERO = new Intl.NumberFormat('es-ES', { maximumFractionDigits: 0, useGrouping: 'always' });
 
+/** Valor guardado → número: en la BBDD va con punto decimal («1929.0901», «1.375» = uno coma tres siete cinco). */
+const deBBDD = (v) => (typeof v === 'number' ? v : /^\s*-?\d+(\.\d+)?\s*$/.test(String(v ?? '')) ? Number(v) : textoAImporte(v));
+
 /** Valor de una casilla tal como sale en el formulario de Hacienda. */
 function mostrar(c) {
   const v = c.valor;
   if (v == null || v === '') return '';
   if (c.formato === 'importe' || c.formato === 'pct') {
-    const n = typeof v === 'number' ? v : Number(String(v).includes(',') ? String(v).replace(/\./g, '').replace(',', '.') : v);
-    return Number.isFinite(n) ? NUM.format(n) : String(v);
+    const n = deBBDD(v);
+    return n != null ? NUM.format(n) : String(v);
   }
   if (c.formato === 'fecha') return /^\d{4}-\d{2}-\d{2}/.test(String(v)) ? fechaEs(v) : String(v);
   return String(v);
@@ -43,7 +46,8 @@ function mostrar(c) {
 /** Valor para editar (fecha en AAAA-MM-DD, importes con coma). */
 const paraEditar = (c) => {
   if (c.valor == null) return '';
-  if (c.formato === 'importe' || c.formato === 'pct') return typeof c.valor === 'number' ? String(c.valor).replace('.', ',') : String(c.valor);
+  // Se guardan con punto decimal («1929.0901», 26/12/2026): para editar, con coma.
+  if (c.formato === 'importe' || c.formato === 'pct') { const n = deBBDD(c.valor); return n == null ? String(c.valor) : String(n).replace('.', ','); }
   return String(c.valor);
 };
 
@@ -816,7 +820,7 @@ function Reduccion232({ c, t, guardando, onGuardar }) {
   // Lo guardado ahora (cambia tras cada guardado; el componente no se vuelve a montar, así no se pierde el foco).
   const inicial = Object.fromEntries(TIPOS_232.map((k) => [k, String(r.reparto?.[k] ?? 0).replace('.', ',')]));
   const [partes, setPartes] = useState(inicial);
-  const num = (x) => { const n = Number(String(x ?? '').replace(',', '.')); return Number.isFinite(n) ? n : 0; };
+  const num = (x) => textoAImporte(x) ?? 0;
   const suma = Math.round(TIPOS_232.reduce((a, k) => a + num(partes[k]), 0) * 100) / 100;
   const neto = Number(r.neto) || 0;
   const pct = TIPOS_232.reduce((a, k) => a + (k * num(partes[k])) / 100, 0);
@@ -949,18 +953,19 @@ function CampoDato({ c, onGuardar, disabled }) {
   // Importes con punto de millares (7.033,86; 1.250.000,00) (08/12/2026, petición del usuario).
   const inicial = c.valor == null || c.valor === '' ? '' : (c.formato === 'importe' ? mostrar(c) : c.formato === 'pct' ? String(c.valor).replace('.', ',') : String(c.valor));
   const [valor, setValor] = useState(inicial);
-  // Al guardar un importe se quitan los puntos de millares: «7.033,86» → «7033,86»; «7.033» (sin coma) → «7033».
+  // Los números se guardan como número de verdad (26/12/2026): «7.033,86» → «7033.86», «1929,0901» → «1929.0901».
+  const numerica = ['importe', 'pct', 'entero'].includes(c.formato);
   const normalizar = (v) => {
     const x = v.trim().replace(/\s/g, '');
-    if (c.formato !== 'importe') return x;
-    if (x.includes(',')) return x.replace(/\./g, '');
-    return /^-?\d{1,3}(\.\d{3})+$/.test(x) ? x.replace(/\./g, '') : x;
+    if (!numerica || x === '-') return x;
+    const n = textoAImporte(x);
+    return n == null ? x : String(n);
   };
   const guardar = () => { if (valor !== inicial) onGuardar(valor.trim() === '' ? null : normalizar(valor)); };
   // Ancho justo para lo que cabe en la casilla (08/12/2026, petición del usuario), a la derecha de su columna.
   const ancho = anchoCampo(c, valor);
   return (
-    <input value={valor} disabled={disabled} onChange={(e) => setValor(e.target.value)} onBlur={guardar}
+    <input value={valor} disabled={disabled} onChange={(e) => setValor(e.target.value)} onBlur={guardar} inputMode={numerica ? 'decimal' : undefined}
       onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); guardar(); } }}
       type={c.formato === 'fecha' ? 'date' : 'text'} aria-label={c.etiqueta}
       style={{ width: ancho }} className={`${CLASE_INPUT} max-w-full py-1 text-right font-mono ${c.revisada ? 'bloqueada-ok' : ''}`} />
@@ -1194,6 +1199,7 @@ export default function IrpfInmueble({ piso, anio, vista, onAnio }) {
                   {editando?.codigo === c.codigo ? (
                     <form className="flex shrink-0 items-center gap-1" onSubmit={(e) => { e.preventDefault(); guardar(c.codigo, editando.valor); }}>
                       <input autoFocus value={editando.valor} onChange={(e) => setEditando({ ...editando, valor: e.target.value })}
+                        inputMode={['importe', 'pct', 'entero'].includes(c.formato) ? 'decimal' : undefined}
                         type={c.formato === 'fecha' ? 'date' : 'text'} className={`${CLASE_INPUT} w-56 py-1 text-right font-mono`} aria-label={c.etiqueta} />
                       <BotonFila icono={<Check size={15} />} titulo={t('guardar', 'Guardar')} type="submit" disabled={guardando} />
                       <BotonFila icono={<X size={15} />} titulo={t('cancelar', 'Cancelar')} onClick={() => setEditando(null)} />

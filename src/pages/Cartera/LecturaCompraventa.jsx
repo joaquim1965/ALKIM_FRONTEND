@@ -22,7 +22,7 @@ import { CAMPOS_FICHA } from './LecturaNotaSimple';
 import { apiFetch, authHeaders } from '../../services/api';
 import { useTmTr } from '../../contexts/TmTrContext';
 import CampoFecha from '../../components/UI/CampoFecha';
-import { formatImporte } from '../../utils/format';
+import { formatImporte, textoAImporte } from '../../utils/format';
 
 async function pedir(url, opciones = {}) {
   const r = await apiFetch(url, { ...opciones, headers: { ...authHeaders(), 'Content-Type': 'application/json' } });
@@ -86,7 +86,7 @@ export default function LecturaCompraventa({ propiedadId, archivo, posicion, onC
       // Titulares antes que el precio: el precio se reparte entre los titulares vigentes por su %.
       for (const c of nuevos) {
         await pedir(`/propiedades/${propiedadId}/titulares`, { method: 'POST', body: JSON.stringify({
-          titular_id: c.entidad_id, porcentaje: Number(String(altas[c.nif].porcentaje).replace(',', '.')),
+          titular_id: c.entidad_id, porcentaje: textoAImporte(altas[c.nif].porcentaje) ?? NaN,
           tipo_derecho: 'PLENO_DOMINIO', titulo_adquisicion: 'COMPRAVENTA', fecha_adquisicion: fecha,
           notas: lectura.compra?.protocolo ? `Escritura nº ${lectura.compra.protocolo}${lectura.compra.notario ? ` · ${lectura.compra.notario}` : ''}`.slice(0, 255) : undefined,
         }) });

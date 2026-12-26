@@ -18,6 +18,7 @@ import {
   Campo, AvisoError, Ayuda, Rotulo, SinDato, CLASE_INPUT, Recuadro, TablaTema, claseFila, TD, FilaVacia, BotonFila, BotonAnadir,
 } from '../../components/UI/TemaPagina';
 import CampoFecha from '../../components/UI/CampoFecha';
+import InputNumero from '../../components/UI/InputNumero';
 
 const DERECHOS = ['PLENO_DOMINIO', 'NUDA_PROPIEDAD', 'USUFRUCTO'];
 const FINALIDADES = ['INVERSION', 'EXISTENCIAS', 'USO_PROPIO'];
@@ -148,7 +149,7 @@ export default function TitularesPestana({ propiedadId, puedeEscribir, onCambio 
               {entidades.map((e) => <option key={e.id} value={e.id}>{e.nombre}</option>)}
             </select>
           </Campo>
-          <Campo etiqueta="%"><input required type="number" step="0.001" min="0.001" max="100" {...f('porcentaje')} className={`${CLASE_INPUT} font-mono`} /></Campo>
+          <Campo etiqueta="%"><InputNumero required  {...f('porcentaje')} className={`${CLASE_INPUT} font-mono`} /></Campo>
           <Campo etiqueta={t('col_derecho', 'Derecho')}>
             <select {...f('tipo_derecho')} className={CLASE_INPUT}>{DERECHOS.map((d) => <option key={d} value={d}>{t(`derecho_${d.toLowerCase()}`, d)}</option>)}</select>
           </Campo>
@@ -174,9 +175,9 @@ export default function TitularesPestana({ propiedadId, puedeEscribir, onCambio 
             {venta.propiedad ? t('vender_propiedad', 'Vender la propiedad') : t('vender_cuota_de', 'Vender la cuota de {nombre} ({pct})').replace('{nombre}', venta.cuota.titular_nombre).replace('{pct}', pct(venta.cuota.porcentaje))}
           </h3>
           <Campo etiqueta={t('fecha_venta', 'Fecha de la venta')}><CampoFecha required {...v('fecha')} className={CLASE_INPUT} /></Campo>
-          {!venta.propiedad && <Campo etiqueta={t('pct_vendido', '% que se vende')}><input type="number" step="0.001" min="0.001" max={venta.cuota.porcentaje} {...v('porcentaje')} className={`${CLASE_INPUT} font-mono`} /></Campo>}
-          <Campo etiqueta={t('precio_venta', 'Precio de venta (€)')}><input type="number" step="0.01" min="0" {...v('precio')} className={CLASE_INPUT} /></Campo>
-          <Campo etiqueta={t('gastos_venta', 'Gastos de la venta (€)')}><input type="number" step="0.01" min="0" {...v('gastos')} className={CLASE_INPUT} /></Campo>
+          {!venta.propiedad && <Campo etiqueta={t('pct_vendido', '% que se vende')}><InputNumero {...v('porcentaje')} className={`${CLASE_INPUT} font-mono`} /></Campo>}
+          <Campo etiqueta={t('precio_venta', 'Precio de venta (€)')}><InputNumero dec={2} {...v('precio')} className={CLASE_INPUT} /></Campo>
+          <Campo etiqueta={t('gastos_venta', 'Gastos de la venta (€)')}><InputNumero dec={2} {...v('gastos')} className={CLASE_INPUT} /></Campo>
           {!venta.propiedad && <>
             <Campo etiqueta={t('comprador', 'Comprador (si es de la casa)')} ancho="sm:col-span-2">
               <select {...v('comprador_id')} className={CLASE_INPUT}>

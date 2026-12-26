@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { X } from 'lucide-react';
 import { Toggle } from '../UI';
 import EditorGrupos from './EditorGrupos';
+import InputNumero from '../UI/InputNumero';
 
 /**
  * Configuración del panel de Saldo.
@@ -66,8 +67,7 @@ export default function VentanaConfigSaldo({ config, cuentas = [], t, onCerrar, 
                 <span className="flex items-center gap-2 truncate">
                   <i className={`h-3 w-3 shrink-0 rounded ${campo.color}`} />{campo.et}
                 </span>
-                <input
-                  type="number" min="0" step="100"
+                <InputNumero dec={2}
                   value={dicho?.limites?.[campo.id] ?? 0}
                   onChange={(e) => cambiar('limites', { [campo.id]: numero(e.target.value) })}
                   className="w-[8rem] rounded-lg border-2 border-border bg-surface2 px-2 py-1.5 text-right font-mono text-base font-black text-on-surface2 outline-none focus:border-primary"

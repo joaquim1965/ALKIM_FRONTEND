@@ -19,6 +19,7 @@ import {
   Campo, Casilla, AvisoError, AvisoAtencion, Ayuda, SinDato, CLASE_INPUT, Recuadro, TablaTema, claseFila, TD, BotonAnadir,
 } from '../../components/UI/TemaPagina';
 import CampoFecha from '../../components/UI/CampoFecha';
+import InputNumero from '../../components/UI/InputNumero';
 
 const hoy = () => new Date().toISOString().slice(0, 10);
 const fecha = (v) => (v ? String(v).slice(0, 10) : '');
@@ -168,8 +169,8 @@ export default function PrestamosPestana({ propiedadId, puedeEscribir, version =
           ))}
           <div className="hidden sm:block" />
           <Campo etiqueta={t('fecha_inicio', 'Fecha de firma')}><CampoFecha required {...f('fecha_inicio')} className={CLASE_INPUT} /></Campo>
-          <Campo etiqueta={t('importe', 'Importe concedido (€)')}><input required type="number" step="0.01" min="0.01" {...f('importe_concedido')} className={`${CLASE_INPUT} font-mono`} /></Campo>
-          <Campo etiqueta={t('interes', 'Interés anual (%)')}><input required type="number" step="0.001" min="0" max="30" {...f('tipo_interes')} className={`${CLASE_INPUT} font-mono`} /></Campo>
+          <Campo etiqueta={t('importe', 'Importe concedido (€)')}><InputNumero dec={2} required  {...f('importe_concedido')} className={`${CLASE_INPUT} font-mono`} /></Campo>
+          <Campo etiqueta={t('interes', 'Interés anual (%)')}><InputNumero required  {...f('tipo_interes')} className={`${CLASE_INPUT} font-mono`} /></Campo>
           <Campo etiqueta={t('num_cuotas', 'Número de cuotas')}><input required type="number" min="1" max="600" {...f('num_cuotas')} className={`${CLASE_INPUT} font-mono`} /></Campo>
           <Campo etiqueta={t('periodicidad', 'Periodicidad')}>
             <select {...f('periodicidad')} className={CLASE_INPUT}>
@@ -178,7 +179,7 @@ export default function PrestamosPestana({ propiedadId, puedeEscribir, version =
               <option value="ANUAL">{t('per_anual', 'Anual')}</option>
             </select>
           </Campo>
-          <Campo etiqueta={t('gastos', 'Gastos de formalización (€)')}><input type="number" step="0.01" min="0" {...f('gastos_formalizacion')} className={CLASE_INPUT} /></Campo>
+          <Campo etiqueta={t('gastos', 'Gastos de formalización (€)')}><InputNumero dec={2} {...f('gastos_formalizacion')} className={CLASE_INPUT} /></Campo>
           <div className="flex items-end pb-1"><Casilla etiqueta={t('variable', 'Interés variable')} checked={form.tipo_interes_variable} onChange={(v) => setForm((s) => ({ ...s, tipo_interes_variable: v }))} /></div>
           {form.tipo_interes_variable && <>
             <Campo etiqueta={t('indice', 'Índice')}>
@@ -187,7 +188,7 @@ export default function PrestamosPestana({ propiedadId, puedeEscribir, version =
                 {['EURIBOR_12M', 'EURIBOR_6M', 'IRPH', 'OTRO'].map((i) => <option key={i} value={i}>{t(`indice_${i.toLowerCase()}`, i.replace('_', ' '))}</option>)}
               </select>
             </Campo>
-            <Campo etiqueta={t('diferencial', 'Diferencial (%)')}><input type="number" step="0.001" min="-5" max="20" {...f('diferencial')} className={`${CLASE_INPUT} font-mono`} /></Campo>
+            <Campo etiqueta={t('diferencial', 'Diferencial (%)')}><InputNumero {...f('diferencial')} className={`${CLASE_INPUT} font-mono`} /></Campo>
           </>}
           <Ayuda className="sm:col-span-full">{t('ayuda_alta', 'Se calcula un cuadro francés. Si el banco te da otro, pégalo después con «Pegar cuadro». Lo pagan los titulares actuales con su %.')}</Ayuda>
           <div className="flex justify-end gap-2 sm:col-span-full">
@@ -207,8 +208,8 @@ export default function PrestamosPestana({ propiedadId, puedeEscribir, version =
             </select>
           </Campo>
           <Campo etiqueta={t('fecha_inicio', 'Fecha de firma')}><CampoFecha {...c('fecha_inicio')} className={CLASE_INPUT} /></Campo>
-          <Campo etiqueta={t('importe', 'Importe concedido (€)')}><input type="number" step="0.01" min="0.01" {...c('importe_concedido')} className={`${CLASE_INPUT} font-mono`} /></Campo>
-          <Campo etiqueta={t('interes', 'Interés anual (%)')}><input type="number" step="0.001" min="0" max="30" {...c('tipo_interes')} className={`${CLASE_INPUT} font-mono`} /></Campo>
+          <Campo etiqueta={t('importe', 'Importe concedido (€)')}><InputNumero dec={2} {...c('importe_concedido')} className={`${CLASE_INPUT} font-mono`} /></Campo>
+          <Campo etiqueta={t('interes', 'Interés anual (%)')}><InputNumero {...c('tipo_interes')} className={`${CLASE_INPUT} font-mono`} /></Campo>
           <Campo etiqueta={t('num_cuotas', 'Número de cuotas')}><input type="number" min="1" max="600" {...c('num_cuotas')} className={`${CLASE_INPUT} font-mono`} /></Campo>
           <Ayuda className="sm:col-span-full">{t('ayuda_completar', 'Con fecha, importe, interés y número de cuotas se calcula el cuadro de amortización.')}</Ayuda>
           <div className="flex justify-end gap-2 sm:col-span-full">
@@ -229,7 +230,7 @@ export default function PrestamosPestana({ propiedadId, puedeEscribir, version =
             </Campo>
           ) : <>
             <Campo etiqueta={t('num_cuotas', 'Número de cuotas')}><input required type="number" min="1" max="600" {...r('num_cuotas')} className={`${CLASE_INPUT} font-mono`} /></Campo>
-            <Campo etiqueta={t('interes', 'Interés anual (%)')}><input type="number" step="0.001" min="0" max="30" {...r('tipo_interes')} className={`${CLASE_INPUT} font-mono`} /></Campo>
+            <Campo etiqueta={t('interes', 'Interés anual (%)')}><InputNumero {...r('tipo_interes')} className={`${CLASE_INPUT} font-mono`} /></Campo>
           </>}
           <Ayuda className="sm:col-span-full">{t('ayuda_rehacer', 'Sustituye el cuadro actual. Si alguna cuota ya está conciliada con el banco, no se puede rehacer.')}</Ayuda>
           <div className="flex justify-end gap-2 sm:col-span-full">

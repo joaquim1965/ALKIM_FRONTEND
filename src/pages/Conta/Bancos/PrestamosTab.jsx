@@ -5,6 +5,7 @@ import { useTmTr } from '../../../contexts/TmTrContext';
 import bancosService from '../../../services/bancosService';
 import { formatImporte } from '../../../utils/format';
 import CampoFecha from '../../../components/UI/CampoFecha';
+import InputNumero from '../../../components/UI/InputNumero';
 
 const PrestamosTab = () => {
     const [prestamos, setPrestamos] = useState([]);
@@ -140,17 +141,17 @@ const PrestamosTab = () => {
                     <div className="grid grid-cols-2 gap-3">
                         <div>
                             <label className="text-sm font-bold">Importe Concedido</label>
-                            <input required type="number" step="0.01" className="input-base w-full mt-1" value={form.importe_concedido} onChange={e=>setForm({...form, importe_concedido: e.target.value, importe_pendiente: e.target.value})} />
+                            <InputNumero dec={2} required className="input-base w-full mt-1" value={form.importe_concedido} onChange={e=>setForm({...form, importe_concedido: e.target.value, importe_pendiente: e.target.value})} />
                         </div>
                         <div>
                             <label className="text-sm font-bold">Cuota Mensual</label>
-                            <input required type="number" step="0.01" className="input-base w-full mt-1" value={form.cuota_mensual} onChange={e=>setForm({...form, cuota_mensual: e.target.value})} />
+                            <InputNumero dec={2} required className="input-base w-full mt-1" value={form.cuota_mensual} onChange={e=>setForm({...form, cuota_mensual: e.target.value})} />
                         </div>
                     </div>
                     <div className="grid grid-cols-2 gap-3">
                         <div>
                             <label className="text-sm font-bold">Interés (%)</label>
-                            <input type="number" step="0.01" className="input-base w-full mt-1" value={form.tipo_interes} onChange={e=>setForm({...form, tipo_interes: e.target.value})} placeholder="Ej: 3.25" />
+                            <InputNumero className="input-base w-full mt-1" value={form.tipo_interes} onChange={e=>setForm({...form, tipo_interes: e.target.value})} placeholder="Ej: 3,25" />
                         </div>
                         <div>
                             <label className="text-sm font-bold">Periodicidad</label>

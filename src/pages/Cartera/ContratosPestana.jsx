@@ -28,6 +28,7 @@ import {
 } from '../../components/UI/TemaPagina';
 import CampoFecha from '../../components/UI/CampoFecha';
 import PagosDistintos from './PagosDistintos';
+import InputNumero from '../../components/UI/InputNumero';
 
 const hoy = () => new Date().toISOString().slice(0, 10);
 const euros = (v) => (v == null || v === '' ? null : formatImporte(v, ''));
@@ -334,7 +335,7 @@ export default function ContratosPestana({ propiedadId, propiedadNombre = '', es
           <Campo etiqueta={t('fecha_fin_contrato', 'Fecha fin de contrato')}><CampoFecha required {...fc('fecha_fin')} className={CLASE_INPUT} /></Campo>
           {/* Fecha salida (04/11/2026): fecha real de terminación; se rellena al finalizar. */}
           {form.id && <Campo etiqueta={t('fecha_salida', 'Fecha salida')}><CampoFecha disabled={!form.finalizado} {...fc('fecha_rescision')} className={CLASE_INPUT} /></Campo>}
-          <Campo etiqueta={t('renta', 'Renta mensual (€)')}><input required type="number" step="0.01" min="0.01" disabled={Boolean(form.recibos)} {...fc('renta_mensual')} className={`${CLASE_INPUT} font-mono`} /></Campo>
+          <Campo etiqueta={t('renta', 'Renta mensual (€)')}><InputNumero dec={2} required  disabled={Boolean(form.recibos)} {...fc('renta_mensual')} className={`${CLASE_INPUT} font-mono`} /></Campo>
           <Campo etiqueta={t('dia_pago', 'Día de pago')}><input type="number" min="1" max="28" {...fc('dia_pago')} className={CLASE_INPUT} /></Campo>
           <Campo etiqueta={t('forma_pago', 'Forma de pago')}>
             <select {...fc('forma_pago')} className={CLASE_INPUT}>
@@ -343,11 +344,11 @@ export default function ContratosPestana({ propiedadId, propiedadNombre = '', es
               <option value="EFECTIVO">{t('fp_efectivo', 'Efectivo')}</option>
             </select>
           </Campo>
-          <Campo etiqueta={t('fianza', 'Fianza (€)')}><input type="number" step="0.01" min="0" {...fc('fianza_importe')} className={CLASE_INPUT} /></Campo>
+          <Campo etiqueta={t('fianza', 'Fianza (€)')}><InputNumero dec={2} {...fc('fianza_importe')} className={CLASE_INPUT} /></Campo>
           <Campo etiqueta={t('fianza_en', 'Fianza depositada en')}><input maxLength={100} {...fc('fianza_depositada_en')} className={CLASE_INPUT} placeholder="INCASOL" /></Campo>
           {/* Liquidación de la fianza a mano (17/12/2026, petición del usuario): lo devuelto y el año; si hay una «Fianza
               devuelta» conciliada, manda la conciliación. Lo retenido es ingreso en la renta de ese año. */}
-          <Campo etiqueta={t('fianza_devuelta_campo', 'Fianza devuelta (€)')}><input type="number" step="0.01" min="0" {...fc('fianza_devuelta')} className={`${CLASE_INPUT} w-[12ch]`} /></Campo>
+          <Campo etiqueta={t('fianza_devuelta_campo', 'Fianza devuelta (€)')}><InputNumero dec={2} {...fc('fianza_devuelta')} className={`${CLASE_INPUT} w-[12ch]`} /></Campo>
           <Campo etiqueta={t('fianza_liquidada_anio', 'Año de liquidación de la fianza')}><input type="number" min="2000" max="2100" step="1" {...fc('fianza_liquidada_anio')} className={`${CLASE_INPUT} w-[8ch]`} /></Campo>
           <Ayuda className="sm:col-span-full">{t('fianza_liquidacion_ayuda', 'Si en Conciliaciones hay una «Fianza devuelta» de este contrato, se toma de ahí. Si no, pon aquí lo devuelto (0 si no se devolvió) y el año: lo retenido cuenta como ingreso en la renta de ese año.')}</Ayuda>
           <Campo etiqueta={t('explotacion', 'Quién cobra')}>

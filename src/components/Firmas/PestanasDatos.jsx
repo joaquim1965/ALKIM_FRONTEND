@@ -80,7 +80,9 @@ function Valor({ t, campo, valor, onValor, disabled, id }) {
   if (campo.tipo === 'fecha') return <ValorFecha {...comun} campo={campo} valor={valor} onValor={onValor} t={t} />;
   if (campo.tipo === 'documento') return <select {...comun} className="input-base px-2 py-1.5 text-sm" value={valor || ''} onChange={(e) => onValor(e.target.value)}><option value="">—</option>{DOCUMENTOS.map(([v, x]) => <option key={v} value={v}>{x}</option>)}</select>;
   if (campo.tipo === 'tratamiento') return <select {...comun} className="input-base px-2 py-1.5 text-sm" value={valor || ''} onChange={(e) => onValor(e.target.value)}><option value="">—</option><option>Don</option><option>Doña</option></select>;
-  if (campo.tipo === 'importe') return <input {...comun} inputMode="decimal" style={{ maxWidth: 'calc(10ch + 1.2rem)' }} value={borrador ?? enCorto(valor)} onChange={(e) => setBorrador(e.target.value)} onBlur={() => { if (borrador !== null) { const n = textoAImporte(borrador); onValor(n == null ? '' : String(n)); setBorrador(null); } }} />;
+  // En el campo, siempre con decimales («1.374,00»): «1.374» se leería como 1,374 (el punto que se escribe es la coma).
+  // enCorto («3.200») solo para el texto del documento. data-sin-formato: este campo se formatea solo (26/12/2026).
+  if (campo.tipo === 'importe') return <input {...comun} inputMode="decimal" data-sin-formato style={{ maxWidth: 'calc(10ch + 1.2rem)' }} value={borrador ?? importeATexto(valor)} onChange={(e) => setBorrador(e.target.value)} onBlur={() => { if (borrador !== null) { const n = textoAImporte(borrador); onValor(n == null ? '' : String(n)); setBorrador(null); } }} />;
   if (campo.tipo === 'dia') return <input {...comun} type="number" min="1" max="28" style={{ width: 'calc(2ch + 2.5rem)' }} value={valor || ''} onChange={(e) => onValor(e.target.value)} />;
   return <input {...comun} type={campo.tipo === 'email' ? 'email' : 'text'} autoComplete="off" value={valor || ''} onChange={(e) => onValor(e.target.value)} />;
 }

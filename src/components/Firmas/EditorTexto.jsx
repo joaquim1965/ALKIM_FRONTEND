@@ -17,6 +17,7 @@ import {
   Redo2, RemoveFormatting, Replace, SeparatorHorizontal, Signature, Table, TableRowsSplit, Underline, Undo2,
 } from 'lucide-react';
 import Tooltip from '../UI/Tooltip';
+import { textoAImporte } from '../../utils/format';
 import VentanaCarga from '../UI/VentanaCarga';
 import { aCorchetes, aPiezas, crearPieza, cursorTras, elegirPieza, nombresDe, piezaDelCursor, pintarValores, reparar, visible } from './piezasCampo';
 import { useTmTr } from '../../contexts/TmTrContext';
@@ -72,7 +73,7 @@ const Grupo = ({ children }) => <div className="contents after:mx-1 after:h-8 af
 function Numero({ etiqueta, valor, onValor, paso = 1, min = 0, max = 100, unidad }) {
   const [t, setT] = useState(String(valor ?? ''));
   useEffect(() => { setT(String(valor ?? '').replace('.', ',')); }, [valor]);
-  const fijar = () => { const n = Number(String(t).replace(',', '.')); if (t !== '' && Number.isFinite(n)) onValor(Math.min(Math.max(n, min), max)); else setT(String(valor ?? '').replace('.', ',')); };
+  const fijar = () => { const n = textoAImporte(t) ?? NaN; if (t !== '' && Number.isFinite(n)) onValor(Math.min(Math.max(n, min), max)); else setT(String(valor ?? '').replace('.', ',')); };
   return (
     <label className="flex items-center gap-1 text-xs font-bold text-on-surface2">
       <span className="select-text">{etiqueta}</span>

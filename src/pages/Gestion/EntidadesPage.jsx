@@ -32,6 +32,7 @@ import {
 import { formatPorcentaje } from '../../utils/format';
 import CampoFecha from '../../components/UI/CampoFecha';
 import { ANCHO_FECHA } from '../../utils/anchoLista';
+import InputNumero from '../../components/UI/InputNumero';
 
 const TIPOS = ['PERSONAL', 'CB', 'SC', 'SL', 'SA'];
 // Grupos de documentos con pestaña propia (02/12/2026): migraciones 2026.12.02d y 2026.12.02e.
@@ -498,7 +499,7 @@ export default function EntidadesPage() {
                     {TIPOS_SOCIO.map((v) => <option key={v} value={v}>{t(`papel_${v.toLowerCase()}`, v)}</option>)}
                   </select>
                 </Campo>
-                <Campo etiqueta={t('porcentaje', 'Porcentaje')}><input required type="number" step="0.001" min="0" max="100" value={formSocio.porcentaje} onChange={(e) => setFormSocio((f) => ({ ...f, porcentaje: e.target.value }))} className={`${CLASE_INPUT} font-mono`} /></Campo>
+                <Campo etiqueta={t('porcentaje', 'Porcentaje')}><InputNumero required value={formSocio.porcentaje} onChange={(e) => setFormSocio((f) => ({ ...f, porcentaje: e.target.value }))} className={`${CLASE_INPUT} font-mono`} /></Campo>
                 <Campo etiqueta={t('col_desde', 'Desde')}><CampoFecha required value={formSocio.fecha_desde} onChange={(e) => setFormSocio((f) => ({ ...f, fecha_desde: e.target.value }))} className={CLASE_INPUT} /></Campo>
                 <Campo etiqueta={t('col_hasta', 'Hasta')}><CampoFecha value={formSocio.fecha_hasta} onChange={(e) => setFormSocio((f) => ({ ...f, fecha_hasta: e.target.value }))} className={CLASE_INPUT} /></Campo>
                 <Campo etiqueta={t('notas', 'Notas')}><input value={formSocio.notas} maxLength={255} onChange={(e) => setFormSocio((f) => ({ ...f, notas: e.target.value }))} className={CLASE_INPUT} /></Campo>

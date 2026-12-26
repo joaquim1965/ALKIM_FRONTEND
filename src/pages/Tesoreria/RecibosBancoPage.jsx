@@ -34,6 +34,10 @@ export default function RecibosBancoPage() {
   const [entidades, setEntidades] = useState([]);
   const [carpetas, setCarpetas] = useState({ im_property: [], m_company: [] });
   const [robots, setRobots] = useState({});   // banco_id → estado de la descarga
+  // «Ver descarga» Sí/No (26/12/2026, petición del usuario): Sí = el navegador del banco a la vista mientras baja los
+  // recibos; No = solo el popup de descargas. Por defecto No; se recuerda en este navegador.
+  const [verDescarga, setVerDescarga] = useState(() => { try { return localStorage.getItem('recibos.verDescarga') === '1'; } catch { return false; } });
+  const cambiarVerDescarga = (v) => { setVerDescarga(v); try { localStorage.setItem('recibos.verDescarga', v ? '1' : '0'); } catch { /* sin almacenamiento */ } };
 
   const cargar = useCallback(() => {
     pedir(`/recibos-banco${todos ? '?todos=1' : ''}`).then((r) => setRecibos(r.recibos || [])).catch((e) => { setError(e.message); setRecibos([]); });
@@ -74,7 +78,7 @@ export default function RecibosBancoPage() {
     try { await fn(); if (ok) setAviso(ok); cargar(); } catch (e) { setError(e.message); }
   };
   const descargarBanco = (bancoId) => accion(async () => {
-    const r = await pedir(`/recibos-banco/banco/${bancoId}/descargar`, { method: 'POST' });
+    const r = await pedir(`/recibos-banco/banco/${bancoId}/descargar`, { method: 'POST', body: JSON.stringify({ ver: verDescarga }) });
     setRobots((x) => ({ ...x, [bancoId]: r }));
   });
   // Papelera (25/12/2026): quita el recibo de la lista, borra su PDF descargado y desmarca el movimiento en
@@ -120,6 +124,7 @@ export default function RecibosBancoPage() {
                 {t('descargar_banco', 'Descargar los de este banco')}
               </Button>
             )}
+            {g.banco_id && <Toggle label={t('ver_descarga', 'Ver descarga')} checked={verDescarga} onChange={cambiarVerDescarga} />}
             {robots[g.banco_id]?.mensaje && (
               <span className="flex items-center gap-2 select-text text-sm font-bold">{!robots[g.banco_id].terminado && <Spinner />}{robots[g.banco_id].mensaje}</span>
             )}
@@ -200,7 +205,8 @@ function Recibo({ r, t, pisos, entidades, carpetas, onQuitar, onSubir, onVer, on
               {lista.map((c) => <option key={c.id} value={c.id}>{c.nombre}</option>)}
             </select>
           </label>
-          <Button size="sm" variant="primary" disabled={!r.tiene_pdf || !r.categoria_id} onClick={onGuardar}>{t('guardar', 'Guardar y conciliar')}</Button>
+          {/* Activo (azul) solo con el PDF puesto o descargado y la carpeta; si no, apagado en gris del tema (26/12/2026). */}
+          <Button size="sm" variant={r.tiene_pdf && r.categoria_id ? 'primary' : 'secondary'} disabled={!r.tiene_pdf || !r.categoria_id} onClick={onGuardar}>{t('guardar', 'Guardar y conciliar')}</Button>
           {/* Por qué no se puede guardar (23/12/2026: el botón apagado no decía nada). */}
           {r.tiene_pdf && !r.categoria_id && <span className="select-text pb-1 text-sm font-bold">⚠ {t('falta_carpeta', 'Elige la carpeta donde se guarda.')}</span>}
         </div>

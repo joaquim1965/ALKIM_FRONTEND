@@ -22,7 +22,7 @@ import { apiFetch, authHeaders } from '../../services/api';
 import bancosService from '../../services/bancosService';
 import useEmpresaActiva from '../../hooks/useEmpresaActiva';
 import { useTmTr } from '../../contexts/TmTrContext';
-import { formatImporte, formatFechaCorta } from '../../utils/format';
+import { formatImporte, formatFechaCorta, textoAImporte } from '../../utils/format';
 import { CASILLAS_IRPF } from '../../utils/casillasIrpf';
 import { ventanaTrasError } from '../../utils/avisoVentana';
 import VisorFactura from '../../components/Documentos/VisorFactura';
@@ -96,12 +96,7 @@ const nombrador = (conceptos, idioma) => (codigo) => nombreConcepto(conceptos.fi
  * Importe escrito → número. Admite «665», «665,50», «665.50», «1.335», «1.335,00» y con «€» o espacios (20/12/2026: con
  * el «€» que traía la casilla del lápiz daba NaN y el servidor contestaba «mismo signo»). Lo que no es un importe: NaN.
  */
-const aNumero = (v) => {
-  let x = String(v ?? '').replace(/[€\s\u00A0]/g, '');
-  if (x.includes(',')) x = x.replace(/\./g, '').replace(',', '.');
-  else if (!/^-?\d+\.\d{1,2}$/.test(x)) x = x.replace(/\./g, '');   // punto de miles, salvo que separe uno o dos decimales
-  return x === '' ? NaN : Number(x);
-};
+const aNumero = (v) => textoAImporte(v) ?? NaN;   // la regla de todo ALKIM (utils/format.js, 26/12/2026)
 const importeParaEditar = (n) => Math.abs(Number(n)).toFixed(2).replace('.', ',');
 const LLAVE_ANCHO = 'alkim.conciliaciones.anchoPanel';
 const ANCHO_MIN = 20;

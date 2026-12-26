@@ -49,6 +49,7 @@ import {
 } from '../../components/UI/TemaPagina';
 import CampoFecha from '../../components/UI/CampoFecha';
 import SelectLista from '../../components/UI/SelectLista';
+import InputNumero from '../../components/UI/InputNumero';
 
 const TIPOS_DOC = ['NIF', 'NIE', 'PASAPORTE', 'CIF', 'OTRO'];
 const FORMAS_PAGO = ['TRANSFERENCIA', 'DOMICILIACION', 'TARJETA', 'EFECTIVO', 'OTRA'];
@@ -557,8 +558,8 @@ export default function TercerosPage() {
                 {prov && (
                   <div className="grid gap-4 sm:grid-cols-3">
                     <Campo etiqueta={t('gremio', 'Gremio')}><input maxLength={50} {...fp('gremio')} className={CLASE_INPUT} /></Campo>
-                    <Campo etiqueta={t('tipo_iva_defecto', 'IVA habitual (%)')}><input type="number" step="0.01" min="0" max="100" {...fp('tipo_iva_defecto')} className={CLASE_INPUT} /></Campo>
-                    <Campo etiqueta={t('retencion_defecto', 'Retención habitual (%)')}><input type="number" step="0.01" min="0" max="100" {...fp('retencion_defecto')} className={CLASE_INPUT} /></Campo>
+                    <Campo etiqueta={t('tipo_iva_defecto', 'IVA habitual (%)')}><InputNumero {...fp('tipo_iva_defecto')} className={CLASE_INPUT} /></Campo>
+                    <Campo etiqueta={t('retencion_defecto', 'Retención habitual (%)')}><InputNumero {...fp('retencion_defecto')} className={CLASE_INPUT} /></Campo>
                     <Campo etiqueta={t('forma_pago', 'Forma de pago')}>
                       <select {...fp('forma_pago')} className={CLASE_INPUT}>
                         <option value="">—</option>

@@ -122,7 +122,7 @@ export default function useMenuSpeech() {
     // porque habla después y anula esto.
     const readClick = (event) => {
       const el = event.target?.closest?.('button, [role="button"], [role="tab"], a[href]');
-      if (!el || el.closest('select')) return;
+      if (!el || el.closest('select') || el.closest('[data-sin-voz]')) return;
       const texto = el.dataset.speechLabel || el.dataset.globalTooltipTitle || el.getAttribute('title')
         || el.getAttribute('aria-label') || String(el.innerText || el.textContent || '').split('\n').map((x) => x.trim()).filter(Boolean)[0] || '';
       if (texto) { cancelarAlPasar(); speakMenuLabel(texto.slice(0, 80)); }

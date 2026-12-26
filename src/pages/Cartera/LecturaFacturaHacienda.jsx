@@ -15,7 +15,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { Receipt, Sparkles, Check } from 'lucide-react';
 import Button from '../../components/UI/Button';
 import { VentanaModal, AvisoError, AvisoAtencion, Ayuda, Campo, CLASE_INPUT, Recuadro, Rotulo, TablaTema, claseFila, TD } from '../../components/UI/TemaPagina';
-import { formatImporte } from '../../utils/format';
+import { formatImporte, textoAImporte } from '../../utils/format';
 import ComparadorCampos, { eleccionInicial, valoresElegidos } from '../../components/Documentos/ComparadorCampos';
 import { TIPOS_HACIENDA } from '../../components/Documentos/DocumentosObjeto';
 import { descuadreDe } from '../../components/Documentos/VisorFactura';
@@ -121,7 +121,7 @@ export default function LecturaFacturaHacienda({ propiedadId, rutaBase = null, a
   const guardar = async (igualmente = false) => {
     const v = valoresElegidos(CAMPOS, leidos, actuales, eleccion);
     // Comprobación (28/10/2026): base imponible + IVA = importe total.
-    const num = (x) => (x == null || x === '' ? null : Number(String(x).replace(',', '.')));
+    const num = (x) => (x == null || x === '' ? null : (textoAImporte(x) ?? NaN));
     // Comprobación (04/11/2026, petición del usuario): con total distinto de 0, total = base × (1 + IVA% / 100)
     // hasta el céntimo. Si no coincide, se avisa con el total de la factura y el resultado del cálculo.
     // Periodo y fecha (04/11/2026, petición del usuario): el ejercicio debe ser el año de la fecha.

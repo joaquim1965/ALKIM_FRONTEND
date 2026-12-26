@@ -149,21 +149,50 @@ export const importeATexto = (valor, decimales = 2) => {
 };
 
 /**
- * Lo escrito en un campo → número para el servidor. Admite «1.234,56», «1234,56»,
- * «1234.56», «1,234.56» (formato inglés) y «-12,5». Vacío → null; no numérico → null.
- *
- * Regla: la ÚLTIMA coma o punto es el decimal si va seguida de 1 o 2 cifras;
- * todo lo demás son separadores de millares y se quitan.
+ * Lo escrito en un campo → número para el servidor. Vacío → null; no numérico → null.
+ * Reglas (26/12/2026: «1929,0901» daba 19.290.901 porque solo se aceptaban 1 o 2 decimales):
+ *   · Con coma y punto: el que va ÚLTIMO es el decimal («1.234,56» y «1,234.56» → 1234,56).
+ *   · Solo coma: una → decimal («1929,0901», «12,5»); varias → millares.
+ *   · Solo punto: uno → decimal, porque el punto del teclado numérico es la coma (petición del usuario: «1.374» =
+ *     1,374; el punto de millares nunca se escribe, solo se ve); varios → millares («1.250.000»).
  */
 export const textoAImporte = (texto) => {
   if (texto === null || texto === undefined) return null;
   if (typeof texto === 'number') return Number.isFinite(texto) ? texto : null;
-  let s = String(texto).trim().replace(/[€%\s]/g, '');
+  let s = String(texto).trim().replace(/[€%$\s\u00A0]/g, '');
   if (!s) return null;
-  const ultimo = Math.max(s.lastIndexOf(','), s.lastIndexOf('.'));
-  if (ultimo >= 0 && /^\d{1,2}$/.test(s.slice(ultimo + 1))) {
-    s = `${s.slice(0, ultimo).replace(/[.,]/g, '')}.${s.slice(ultimo + 1)}`;
-  } else s = s.replace(/[.,]/g, '');
+  const comas = (s.match(/,/g) || []).length;
+  const puntos = (s.match(/\./g) || []).length;
+  if (comas && puntos) {
+    const dec = s.lastIndexOf(',') > s.lastIndexOf('.') ? ',' : '.';
+    const mil = dec === ',' ? '.' : ',';
+    s = s.split(mil).join('').replace(dec, '.');
+  } else if (comas) {
+    s = comas === 1 ? s.replace(',', '.') : s.replace(/,/g, '');
+  } else if (puntos > 1) {
+    s = s.replace(/\./g, '');
+  }
+  if (!/^[-+]?(\d+\.?\d*|\.\d+)$/.test(s)) return null;
   const n = Number(s);
   return Number.isFinite(n) ? n : null;
+};
+
+/**
+ * Número → texto para un campo, como se escribe en España y con punto de millares siempre (26/12/2026):
+ * 1374 → «1.374», 964.5 → «964,50», 1929.0901 → «1.929,0901». Enteros sin decimales; con decimales, 2 a 4.
+ */
+export const numeroATexto = (n, { conDecimales = false, minimo = null } = {}) => {
+  if (n === null || n === undefined || !Number.isFinite(Number(n))) return '';
+  const x = Number(n);
+  // `minimo`: decimales que se enseñan siempre (importes: 2 → «950,00»). Si no se dice: enteros sin decimales
+  // (salvo `conDecimales`), y con decimales, 2 a 4.
+  const min = minimo != null ? minimo : (Number.isInteger(x) && !conDecimales ? 0 : 2);
+  return new Intl.NumberFormat('es-ES', { minimumFractionDigits: min, maximumFractionDigits: Math.max(min, 4), useGrouping: 'always' }).format(x);
+};
+
+/** Valor guardado en la BBDD o en un formulario («1374.5», 1374.5, «» …) → número o null. Con punto = decimal. */
+export const valorANumero = (v) => {
+  if (v === null || v === undefined || v === '') return null;
+  if (typeof v === 'number') return Number.isFinite(v) ? v : null;
+  return /^\s*-?\d+(\.\d+)?\s*$/.test(String(v)) ? Number(v) : textoAImporte(v);
 };

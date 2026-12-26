@@ -17,7 +17,7 @@
  */
 import React from 'react';
 import { TablaTema, claseFila, TD, CLASE_INPUT, SinDato } from '../UI/TemaPagina';
-import { formatImporte } from '../../utils/format';
+import { formatImporte, textoAImporte } from '../../utils/format';
 import CampoFecha from '../UI/CampoFecha';
 
 // Botón de opción con el color de la fila: vacío = solo el círculo; elegido = círculo con un punto dentro.
@@ -28,7 +28,7 @@ const NUMERICOS = ['numero', 'importe'];
 const vacio = (v) => v == null || v === '' || (Array.isArray(v) && v.length === 0);
 const ids = (v) => (Array.isArray(v) ? v.map(String).sort().join(',') : '');
 const texto = (v) => (v == null ? '' : String(v));
-const aNumero = (v) => (vacio(v) ? null : Number(String(v).replace(',', '.')));
+const aNumero = (v) => (vacio(v) ? null : (textoAImporte(v) ?? NaN));   // «1.234,56» también (26/12/2026)
 
 export function igualValor(campo, a, b) {
   if (campo.tipo === 'personas') return ids(a) === ids(b);

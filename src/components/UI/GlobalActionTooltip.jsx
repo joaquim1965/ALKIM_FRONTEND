@@ -25,6 +25,8 @@ export default function GlobalActionTooltip() {
     const getTarget = (node) => {
       if (!(node instanceof Element)) return null;
       if (node.closest('[data-alkim-tooltip]')) return null;
+      // data-sin-voz (26/12/2026): ni globo ni voz al pasar (p. ej. el altavoz de las respuestas de Clip, que ya lee al pulsarlo).
+      if (node.closest('[data-sin-voz]')) return null;
       return node.closest(selector);
     };
     const getText = (target) => target?.dataset.globalTooltipTitle || target?.dataset.tooltip || target?.getAttribute('title') || target?.getAttribute('aria-label')

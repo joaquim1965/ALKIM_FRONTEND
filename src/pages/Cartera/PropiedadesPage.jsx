@@ -49,6 +49,7 @@ import { apiFetch, authHeaders } from '../../services/api';
 import { useTmTr } from '../../contexts/TmTrContext';
 import { useStore } from '../../hooks/useStore';
 import { TIPOS_VIA, separarDireccion, pareceDireccionCompleta, abreviarDireccion, direccionCompleta, direccionCorta } from '../../utils/direccion';
+import InputNumero from '../../components/UI/InputNumero';
 
 const ESTADOS = ['EN_COMPRA', 'EN_REFORMA', 'DISPONIBLE', 'EN_EXPLOTACION', 'EN_VENTA', 'VENDIDA', 'BAJA'];
 const VACIA = {
@@ -454,12 +455,12 @@ export default function PropiedadesPage() {
         <Campo etiqueta={t('ref_catastral', 'Referencia catastral')} ancho="sm:col-span-2"><input maxLength={25} value={form.ref_catastral} onChange={(e) => setForm((s) => ({ ...s, ref_catastral: e.target.value.toUpperCase() }))} className={`${CLASE_INPUT} font-mono`} disabled={!puedeEscribir} /></Campo>
         <Campo etiqueta={t('finca_registral', 'Finca registral')}><input maxLength={30} {...f('finca_registral')} className={CLASE_INPUT} disabled={!puedeEscribir} /></Campo>
         <Campo etiqueta={t('registro_propiedad', 'Registro de la propiedad')}><input maxLength={100} {...f('registro_propiedad')} className={CLASE_INPUT} disabled={!puedeEscribir} /></Campo>
-        <Campo etiqueta={t('superficie_construida', 'Superficie construida (m²)')}><input type="number" step="0.01" min="0" {...f('superficie_construida')} className={CLASE_INPUT} disabled={!puedeEscribir} /></Campo>
-        <Campo etiqueta={t('superficie_util', 'Superficie útil (m²)')}><input type="number" step="0.01" min="0" {...f('superficie_util')} className={CLASE_INPUT} disabled={!puedeEscribir} /></Campo>
+        <Campo etiqueta={t('superficie_construida', 'Superficie construida (m²)')}><InputNumero {...f('superficie_construida')} className={CLASE_INPUT} disabled={!puedeEscribir} /></Campo>
+        <Campo etiqueta={t('superficie_util', 'Superficie útil (m²)')}><InputNumero {...f('superficie_util')} className={CLASE_INPUT} disabled={!puedeEscribir} /></Campo>
         <Campo etiqueta={t('anyo_construccion', 'Año de construcción')}><input type="number" min="1500" max="2100" {...f('anyo_construccion')} className={CLASE_INPUT} disabled={!puedeEscribir} /></Campo>
         <div />
-        <Campo etiqueta={t('valor_catastral', 'Valor catastral (€)')}><input type="number" step="0.01" min="0" {...f('valor_catastral')} className={CLASE_INPUT} disabled={!puedeEscribir} /></Campo>
-        <Campo etiqueta={t('valor_catastral_construccion', 'De construcción (€)')}><input type="number" step="0.01" min="0" {...f('valor_catastral_construccion')} className={CLASE_INPUT} disabled={!puedeEscribir} /></Campo>
+        <Campo etiqueta={t('valor_catastral', 'Valor catastral (€)')}><InputNumero dec={2} {...f('valor_catastral')} className={CLASE_INPUT} disabled={!puedeEscribir} /></Campo>
+        <Campo etiqueta={t('valor_catastral_construccion', 'De construcción (€)')}><InputNumero dec={2} {...f('valor_catastral_construccion')} className={CLASE_INPUT} disabled={!puedeEscribir} /></Campo>
         {/* Suelo y % de construcción (01/12/2026): se calculan, no se escriben. Texto seleccionable para el lector de pantalla. */}
         {(() => {
           const vc = Number(form.valor_catastral); const vcc = Number(form.valor_catastral_construccion);
@@ -522,9 +523,9 @@ export default function PropiedadesPage() {
             <Toggle checked={Boolean(espacio.es_comun)} onChange={(si) => setEspacio((s) => ({ ...s, es_comun: si }))}
               label={t('es_comun', 'Zona común (no se alquila; reparte gastos)')} />
           </div>
-          <Campo etiqueta={t('superficie_util', 'Superficie útil (m²)')}><input type="number" step="0.01" min="0" {...fe('superficie_util')} className={CLASE_INPUT} /></Campo>
-          <Campo etiqueta={t('coeficiente_reparto', 'Coeficiente de reparto (%)')}><input type="number" step="0.0001" min="0" max="100" {...fe('coeficiente_reparto')} className={CLASE_INPUT} /></Campo>
-          <Campo etiqueta={t('renta_objetivo', 'Renta objetivo (€/mes)')}><input type="number" step="0.01" min="0" {...fe('renta_objetivo')} className={CLASE_INPUT} /></Campo>
+          <Campo etiqueta={t('superficie_util', 'Superficie útil (m²)')}><InputNumero {...fe('superficie_util')} className={CLASE_INPUT} /></Campo>
+          <Campo etiqueta={t('coeficiente_reparto', 'Coeficiente de reparto (%)')}><InputNumero {...fe('coeficiente_reparto')} className={CLASE_INPUT} /></Campo>
+          <Campo etiqueta={t('renta_objetivo', 'Renta objetivo (€/mes)')}><InputNumero dec={2} {...fe('renta_objetivo')} className={CLASE_INPUT} /></Campo>
           <Campo etiqueta={t('planta', 'Planta')}><input maxLength={10} {...fe('planta')} className={CLASE_INPUT} /></Campo>
           <Campo etiqueta={t('puerta', 'Puerta')}><input maxLength={10} {...fe('puerta')} className={CLASE_INPUT} /></Campo>
           <Campo etiqueta={t('ref_catastral', 'Referencia catastral')} ancho="sm:col-span-2"><input maxLength={25} value={espacio.ref_catastral} onChange={(e) => setEspacio((s) => ({ ...s, ref_catastral: e.target.value.toUpperCase() }))} className={`${CLASE_INPUT} font-mono`} /></Campo>

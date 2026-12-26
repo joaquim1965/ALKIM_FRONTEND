@@ -23,6 +23,7 @@ import {
 import { useStore } from '../../hooks/useStore';
 import { useTmTr } from '../../contexts/TmTrContext';
 import useMenuSpeech from '../../hooks/useMenuSpeech';
+import useNumerosAutomaticos from '../../hooks/useNumerosAutomaticos';
 import GlobalActionTooltip from '../UI/GlobalActionTooltip';
 import AvisoJunto from '../UI/AvisoJunto';
 import PopupDescargas from '../Descargas/PopupDescargas';
@@ -36,6 +37,7 @@ export const MainLayout = ({ children }) => {
     const verParametrosSistema = [2, 3, 4].includes(Number(user?.rol));
     const { t } = useTmTr('Sidebar');
     useMenuSpeech();
+    useNumerosAutomaticos();   // Intro o salir de un campo numérico → número con punto de millares (26/12/2026)
 
     /**
      * Filtrado por permisos (Fase 1).

@@ -9,7 +9,7 @@ import { Trash2 } from 'lucide-react';
 import Button from '../../components/UI/Button';
 import { apiFetch, authHeaders } from '../../services/api';
 import { useTmTr } from '../../contexts/TmTrContext';
-import { formatImporte } from '../../utils/format';
+import { formatImporte, textoAImporte } from '../../utils/format';
 import { AvisoError, Ayuda, TablaTema, claseFila, TD, BotonFila, FilaVacia, MICRO } from '../../components/UI/TemaPagina';
 
 async function pedir(url, opciones = {}) {
@@ -48,7 +48,7 @@ const PagosDistintos = forwardRef(function PagosDistintos({ propiedadId, contrat
     if (!listo) return false;
     setOcupado(true); setError('');
     try {
-      await pedir(base, { method: 'POST', body: JSON.stringify({ mes: mesDe(nuevo), importe: String(nuevo.importe).replace(',', '.'), motivo: nuevo.motivo }) });
+      await pedir(base, { method: 'POST', body: JSON.stringify({ mes: mesDe(nuevo), importe: textoAImporte(nuevo.importe) ?? String(nuevo.importe), motivo: nuevo.motivo }) });
       setNuevo((n) => ({ mesNum: '', anio: n.anio, importe: '', motivo: n.motivo }));
       await cargar();
       return true;
