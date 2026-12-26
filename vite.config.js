@@ -80,12 +80,20 @@ export default defineConfig(({ mode, command }) => {
         // Firmas (19/12/2026). No choca con la página /firmar.
         '^/firmas(/|\\?|$)': { target: 'https://localhost:3000', secure: false, changeOrigin: true },
         '^/recibos(/|\\?|$)': { target: 'https://localhost:3000', secure: false, changeOrigin: true },
+        // Recibos del banco (23/12/2026). La pantalla es «/tesoreria/recibos-banco»; «/recibos» no lo cubre (va con «-banco»).
+        '^/recibos-banco(/|\\?|$)': { target: 'https://localhost:3000', secure: false, changeOrigin: true },
+        // Beneficio anual (22/12/2026). La pantalla es «/conta/beneficio».
+        '^/beneficio(/|\\?|$)': { target: 'https://localhost:3000', secure: false, changeOrigin: true },
+        // Suministros de las propiedades (21/12/2026). La pantalla es «/cartera/suministros».
+        '^/suministros(/|\\?|$)': { target: 'https://localhost:3000', secure: false, changeOrigin: true },
         // Conciliaciones (13/12/2026). La pantalla es «/tesoreria/conciliaciones».
         '^/conciliaciones(/|\\?|$)': { target: 'https://localhost:3000', secure: false, changeOrigin: true },
         '^/terceros(/|\\?|$)': { target: 'https://localhost:3000', secure: false, changeOrigin: true },
         '^/avisos(/|\\?|$)': { target: 'https://localhost:3000', secure: false, changeOrigin: true },
         // Proveedores de IA (05/10/2026). La pantalla es «/sistema/ia».
         '^/ia(/|\\?|$)': { target: 'https://localhost:3000', secure: false, changeOrigin: true },
+        // Asistente de IA (24/12/2026).
+        '^/asistente(/|\\?|$)': { target: 'https://localhost:3000', secure: false, changeOrigin: true },
         // Parámetros del sistema (01/11/2026). La pantalla es «/aux/parametros».
         '^/parametros-sistema(/|\\?|$)': { target: 'https://localhost:3000', secure: false, changeOrigin: true }
       }

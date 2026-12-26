@@ -83,6 +83,11 @@ export const useStore = create((set, get) => ({
   dictionary: getInitialDictionary(getInitialLanguage()),
   enums: JSON.parse(localStorage.getItem(`i18n_enums_${getInitialLanguage()}`) || '{}'),
 
+  // Asistente de IA (24/12/2026): la fila elegida en la pantalla (movimiento, factura…), para que «este gasto» sea ella.
+  // { tipo: 'movimiento' | 'documento' | …, id, texto }. Cada pantalla la pone al elegir una fila y la quita al salir.
+  filaAsistente: null,
+  setFilaAsistente: (fila) => set({ filaAsistente: fila || null }),
+
   isAuthenticated: !!localStorage.getItem('accessToken'),
   sessionChecked: false,
   user: null,

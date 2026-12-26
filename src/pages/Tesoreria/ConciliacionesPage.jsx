@@ -11,22 +11,76 @@
  * Lógica en BACKEND/services/conciliaciones.js.
  */
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { RefreshCw, Sparkles, Check, X, Unlink, Pencil, ListChecks } from 'lucide-react';
+import { RefreshCw, Sparkles, Check, X, Pencil, ListChecks, Square, SquareX, Star, ChevronUp, ChevronDown, ChevronsUpDown, ArrowLeftRight } from 'lucide-react';
 import { Button, Spinner } from '../../components/UI';
 import { Modal } from '../../components/UI/Modal';
-import { useSearchParams } from 'react-router-dom';
+import { BotonAnadir } from '../../components/UI/TemaPagina';
+import Toggle from '../../components/UI/Toggle';
+import SelectLista from '../../components/UI/SelectLista';
+import { useSearchParams, Link, useNavigate } from 'react-router-dom';
 import { apiFetch, authHeaders } from '../../services/api';
 import bancosService from '../../services/bancosService';
 import useEmpresaActiva from '../../hooks/useEmpresaActiva';
 import { useTmTr } from '../../contexts/TmTrContext';
 import { formatImporte, formatFechaCorta } from '../../utils/format';
+import { CASILLAS_IRPF } from '../../utils/casillasIrpf';
+import { ventanaTrasError } from '../../utils/avisoVentana';
+import VisorFactura from '../../components/Documentos/VisorFactura';
+import ExploradorDocumentos from '../../components/Documentos/ExploradorDocumentos';
+import { useLadosCambiados } from '../../hooks/useLadosCambiados';
+import { useStore } from '../../hooks/useStore';
+import { TIPOS_HACIENDA } from '../../components/Documentos/DocumentosObjeto';
 
 const pedir = async (ruta, opciones = {}) => {
-  const r = await apiFetch(ruta, { ...opciones, headers: { 'Content-Type': 'application/json', ...authHeaders(), ...opciones.headers } });
+  // Con FormData (subir un PDF, 24/12/2026) sin «Content-Type»: lo pone el navegador con su separador.
+  const tipo = opciones.body instanceof FormData ? {} : { 'Content-Type': 'application/json' };
+  const r = await apiFetch(ruta, { ...opciones, headers: { ...tipo, ...authHeaders(), ...opciones.headers } });
   const datos = await r.json().catch(() => ({}));
   if (!r.ok || datos.success === false) throw Object.assign(new Error(datos.message || 'No se pudo completar la operación.'), { code: datos.code, datos: datos.datos });
   return datos;
 };
+
+// Abre un documento (p. ej. la póliza de una prima de seguro) en una pestaña nueva (23/12/2026).
+const verDocumento = async (archivoId) => {
+  const ventana = window.open('', '_blank');
+  try { const { data } = await pedir(`/files/${archivoId}/descarga?modo=ver`); ventana.opener = null; ventana.location.href = data.url; }
+  catch (e) { ventanaTrasError(ventana, e); }
+};
+
+/**
+ * Nota de una conciliación, editable (23/12/2026, petición del usuario): el texto y un lápiz; al pulsarlo, un campo
+ * con «Guardar» (o Intro) y «Cancelar» (o Esc). Con `siempre`, sin nota sale «Añadir nota».
+ */
+function NotaEditable({ c, t, onGuardar, siempre = false }) {
+  const [texto, setTexto] = useState(null);   // null = sin editar
+  const [error, setError] = useState('');
+  const guardar = async () => {
+    setError('');
+    try { await onGuardar(texto); setTexto(null); } catch (e) { setError(e.message); }
+  };
+  if (texto !== null) {
+    return (
+      <div className="my-1 flex flex-wrap items-center gap-2" onClick={(e) => e.stopPropagation()}>
+        <input autoFocus value={texto} maxLength={255} onChange={(e) => setTexto(e.target.value)} aria-label={t('nota', 'Nota')}
+          onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); guardar(); } if (e.key === 'Escape') setTexto(null); }}
+          className="input-base h-8 min-w-0 flex-1 rounded-md border border-border bg-background px-2 text-sm text-on-background" />
+        <Button size="xs" onClick={guardar}>{t('guardar', 'Guardar')}</Button>
+        <Button size="xs" variant="secondary" onClick={() => setTexto(null)}>{t('cancelar', 'Cancelar')}</Button>
+        {error && <p className="w-full font-bold">⚠ {error}</p>}
+      </div>
+    );
+  }
+  if (!c.notas && !siempre) return null;
+  return (
+    <p className="flex items-start gap-1">
+      {c.notas ? <span className="select-text">{c.notas}</span> : null}
+      <button type="button" onClick={(e) => { e.stopPropagation(); setTexto(c.notas || ''); }} className={`rounded p-0.5 hover:opacity-80 ${c.notas ? '' : 'text-xs font-bold underline'}`}
+        aria-label={c.notas ? t('editar_nota', 'Cambiar la nota') : t('anadir_nota', 'Añadir nota')} title={c.notas ? t('editar_nota', 'Cambiar la nota') : t('anadir_nota', 'Añadir nota')}>
+        {c.notas ? <Pencil size={13} aria-hidden="true" /> : t('anadir_nota', 'Añadir nota')}
+      </button>
+    </p>
+  );
+}
 
 const MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
 const nombreMes = (periodo) => {
@@ -58,6 +112,9 @@ const anyoActual = new Date().getFullYear();
 const conFechas = ({ ejercicio, desde, hasta, ...resto }) => ({
   ...resto, desde: desde || (ejercicio ? `${ejercicio}-01-01` : ''), hasta: hasta || (ejercicio ? `${ejercicio}-12-31` : ''),
 });
+// «Año por: Año fiscal» (22/12/2026, petición del usuario): la lista pide los movimientos imputados al ejercicio, tengan la
+// fecha que tengan (sin fechas). Las propuestas siguen yendo por fechas.
+const conFiltroLista = (f) => (f.por === 'fiscal' && !f.desde ? { cuenta: f.cuenta, estado: f.estado, por: 'fiscal', anio: f.ejercicio } : conFechas(f));
 const FECHA = /^\d{4}-\d{2}-\d{2}$/;
 /** «MIQUEL ROMEU - BS»: el alias y la abreviatura del banco (petición del usuario, 13/12/2026). */
 const nombreCuenta = (c) => (c.banco_abreviatura ? `${c.alias} - ${c.banco_abreviatura}` : c.alias);
@@ -90,8 +147,106 @@ function claseFila(m, elegida) {
   return base;
 }
 
+/**
+ * Justificante de una parte conciliada sin factura (24/12/2026, petición del usuario). Con documento: su nombre, «Ver» y
+ * «Quitar». Sin él: «Subir o arrastrar PDF» (a la carpeta elegida del piso) o «Elegir de los documentos» (buscador).
+ * Si la parte va a la renta y no tiene, «⚠ Falta el justificante».
+ */
+function Justificante({ c, t, parte, onCambio, onVer }) {
+  const [abierto, setAbierto] = useState(false);
+  const [ops, setOps] = useState(null);   // { carpetas, carpeta_propuesta, documentos }
+  const [ocupado, setOcupado] = useState(false);
+  const [error, setError] = useState('');
+  useEffect(() => {
+    if (!abierto) return undefined;
+    const r = setTimeout(() => {
+      pedir(`/conciliaciones/${c.id}/justificante`)
+        .then((x) => setOps(x))
+        .catch((e) => setError(e.message));
+    }, 250);
+    return () => clearTimeout(r);
+  }, [abierto, c.id]);
+  const hacer = async (fn) => {
+    setError(''); setOcupado(true);
+    try { await fn(); setAbierto(false); await onCambio(); } catch (e) { setError(e.message); } finally { setOcupado(false); }
+  };
+  const poner = (archivoId) => hacer(() => pedir(`/conciliaciones/${c.id}/justificante`, { method: 'PUT', body: JSON.stringify({ archivo_id: archivoId }) }));
+  // Subir un PDF a la carpeta abierta en el explorador (24/12/2026, petición del usuario: «subirlo desde él»).
+  const subir = (fichero, destino) => {
+    if (!fichero) return;
+    if (!destino?.carpeta) { setError(t('just_elige_carpeta', 'Abre primero la carpeta donde se guarda.')); return; }
+    hacer(() => {
+      const fd = new FormData();
+      fd.append('pdf', fichero); fd.append('categoria_id', destino.carpeta); fd.append('tabla', destino.tabla); fd.append('objeto_id', destino.id);
+      return pedir(`/conciliaciones/${c.id}/justificante`, { method: 'POST', body: fd });
+    });
+  };
+  const nombre = c.archivo_poliza ? `${t('poliza', 'Póliza')} ${c.archivo_poliza}` : (c.archivo_nombre_original || c.archivo_nombre || '');
+  return (
+    <div className="my-1 space-y-1">
+      {c.archivo_id ? (
+        <p className="flex flex-wrap items-center gap-2">
+          <span className="select-text">{t('justificante_es', 'Justificante: {n}').replace('{n}', nombre)}</span>
+          {/* «Ver» abre el visor con los datos al lado del documento (24/12/2026, petición del usuario). */}
+          <button type="button" onClick={() => {
+            const [tabla, oid, extension, tipoHacienda, categoriaId, casilla] = String(c.archivo_info || '').split('|');
+            const ruta = tabla === 'im_property' ? oid : tabla === 'm_company' ? `entidad/${oid}` : null;
+            if (onVer && ruta) onVer({ ruta, archivo: { id: c.archivo_id, nombre_original: c.archivo_nombre_original || c.archivo_nombre, extension, tipo_hacienda: tipoHacienda || null, categoria_id: categoriaId ? Number(categoriaId) : null, factura_casilla_irpf: casilla || '' } });
+            else verDocumento(c.archivo_id);
+          }} className="font-bold underline">{t('ver', 'Ver')}</button>
+          <button type="button" disabled={ocupado} onClick={() => poner(null)} className="font-bold underline">{t('quitar', 'Quitar')}</button>
+        </p>
+      ) : (
+        <p className="flex flex-wrap items-center gap-2">
+          {parte?.falta && <span className="select-text font-bold">⚠ {t('falta_justificante', 'Falta el justificante (va a la renta)')}</span>}
+          <button type="button" onClick={() => setAbierto((v) => !v)} className="font-bold underline" aria-expanded={abierto}>
+            {t('poner_justificante', 'Poner justificante')}
+          </button>
+        </p>
+      )}
+      {abierto && (
+        <div className="space-y-2 rounded-md border border-border bg-surface1 p-2 text-on-surface1">
+          {error && <p role="alert" className="select-text font-bold text-destructive-text">⚠ {error}</p>}
+          {/* O uno de los ya subidos, por su ruta (24/12/2026, petición del usuario): Propiedades o Entidades ▸ cuál ▸
+              carpetas y subcarpetas (sin Multimedia) ▸ documento. Empieza en el piso (o la entidad) de la cuenta. */}
+          {ops && <ExploradorDocumentos t={t} inicio={{ tabla: ops.tabla, id: ops.objeto_id, carpeta: ops.carpeta_propuesta }} ocupado={ocupado}
+            onElegir={(id) => poner(id)} onSubir={subir} />}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** Valor por el que se ordena cada columna de la lista (23/12/2026, petición del usuario). */
+const ORDEN_ESTADO = { NO: 0, PARCIAL: 1, SI: 2 };
+const COLUMNAS_ORDEN = {
+  estado: (m) => ORDEN_ESTADO[m.conciliado] ?? 0,
+  recibo: (m) => ({ PENDIENTE: 1, DESCARGADO: 2, ERROR: 3, GUARDADO: 4 }[m.recibo_estado] || 0),
+  fecha: (m) => String(m.fecha || ''),
+  importe: (m) => Number(m.importe) || 0,
+  concepto: (m) => String(m.concepto_bancario || ''),
+  anio: (m) => Number(m.anio_imputado) || 0,
+  bc: (m) => String(m.beneficio_casilla || ''),
+};
+
+/** Cabecera que ordena: botón con la flecha (arriba = de menor a mayor). `aria-sort` para el lector de pantalla. */
+function Cabecera({ col, orden, onOrdenar, titulo, derecha = false, className = '', children }) {
+  const activo = orden?.col === col;
+  const Flecha = !activo ? ChevronsUpDown : orden.dir === 'asc' ? ChevronUp : ChevronDown;
+  return (
+    <th className={`p-2 ${derecha ? 'text-right' : ''} ${className}`} aria-sort={activo ? (orden.dir === 'asc' ? 'ascending' : 'descending') : 'none'}>
+      <button type="button" onClick={() => onOrdenar(col)} title={titulo} className={`inline-flex items-center gap-0.5 whitespace-nowrap font-bold ${derecha ? 'flex-row-reverse' : ''}`}>
+        {children}
+        <Flecha size={12} className="shrink-0" aria-hidden="true" />
+      </button>
+    </th>
+  );
+}
+
 export default function ConciliacionesPage() {
+  const [visorFactura, setVisorFactura] = useState(null);   // { ruta, archivo }: estrella de una factura (23/12/2026)
   const { t, language } = useTmTr('Conciliaciones');
+  const { t: tDoc } = useTmTr('Documentos');   // nombres de los tipos para Hacienda del visor de facturas
   const idioma = ['es', 'en', 'ca', 'fr'].includes(language) ? language : 'es';
   const empresaActiva = useEmpresaActiva();
   // Catálogo de conceptos (16/12/2026): Renta, Fianza cobrada, Factura, Fianza devuelta, Traspaso…
@@ -99,17 +254,23 @@ export default function ConciliacionesPage() {
   const [verConceptos, setVerConceptos] = useState(false);
   const cargarConceptos = useCallback(() => pedir('/conciliaciones/conceptos').then((r) => setConceptos(r.conceptos || [])).catch(() => setConceptos([])), []);
   useEffect(() => { cargarConceptos(); }, [cargarConceptos]);
+  // Categorías de «Otro gasto»: quitadas el 23/12/2026 (petición del usuario); cada gasto es un concepto con «Cómo cuenta».
   const nombreDe = useMemo(() => nombrador(conceptos, idioma), [conceptos, idioma]);
   const [cuentas, setCuentas] = useState([]);
   // Por defecto «Todos»: en la vista normal se ven los conciliados con su color (13/12/2026).
   // Desde el IRPF (16/12/2026) llegan en la dirección la cuenta, unas fechas y el tipo: ?cuenta=13&desde=…&hasta=…&tipo=ingreso.
-  const [params] = useSearchParams();
+  // F5 (23/12/2026, petición del usuario): todo lo que se está viendo (cuenta, ejercicio, ver, tipo, texto, año fiscal,
+  // recibos y el movimiento elegido) se guarda en la dirección; al recargar se vuelve a la misma pantalla.
+  const [params, setParams] = useSearchParams();
   const [filtro, setFiltro] = useState(() => {
     const desde = FECHA.test(params.get('desde') || '') ? params.get('desde') : '';
     const hasta = FECHA.test(params.get('hasta') || '') ? params.get('hasta') : '';
+    const ej = /^\d{4}$/.test(params.get('ejercicio') || '') ? params.get('ejercicio') : '';
     return {
       cuenta: /^\d+$/.test(params.get('cuenta') || '') ? params.get('cuenta') : '',
-      ejercicio: desde ? desde.slice(0, 4) : String(anyoActual), estado: '', desde, hasta,
+      ejercicio: ej || (desde ? desde.slice(0, 4) : String(anyoActual)),
+      estado: /^[A-Za-z_]+$/.test(params.get('estado') || '') ? params.get('estado') : '',
+      desde, hasta, por: params.get('por') === 'fecha' ? '' : 'fiscal',
     };
   });
   const [hayConciliadas, setHayConciliadas] = useState(false); // ya se ha conciliado algo en esta tanda
@@ -117,17 +278,30 @@ export default function ConciliacionesPage() {
   const [movimientos, setMovimientos] = useState([]);
   const [cargando, setCargando] = useState(false);
   const [error, setError] = useState('');
-  const [elegido, setElegido] = useState(null);
+  const [elegido, setElegido] = useState(() => (/^\d+$/.test(params.get('mov') || '') ? Number(params.get('mov')) : null));
   const [propuestas, setPropuestas] = useState(null); // { porMovimiento: Map, seguras }
   const [proponiendo, setProponiendo] = useState(false);
   const [aviso, setAviso] = useState('');
   const [encima, setEncima] = useState(null);     // fila con el cursor encima
   const [versionPanel, setVersionPanel] = useState(0);
+  // Asistente (24/12/2026): el movimiento elegido es «este» para la IA.
+  const setFilaAsistente = useStore((x) => x.setFilaAsistente);
   const lista = useRef(null);
   // Filtro de texto sobre la lista (15/12/2026, petición del usuario): concepto, importe o fecha.
-  const [texto, setTexto] = useState('');
+  const [texto, setTexto] = useState(() => params.get('q') || '');
   // Tipo (15/12/2026, petición del usuario): ingresos (suman saldo, importe > 0) o gastos (restan, < 0).
   const [tipo, setTipo] = useState(() => (['ingreso', 'gasto'].includes(params.get('tipo')) ? params.get('tipo') : ''));
+  // «Sin justificante» (24/12/2026): solo los movimientos que van a la renta y no tienen documento.
+  const [sinJust, setSinJust] = useState(() => params.get('sinjust') === '1');
+  const [mostrarSaldo, setMostrarSaldo] = useState(false);
+  // Ordenar por cualquier columna (23/12/2026, petición del usuario): un clic en la cabecera ordena de menor a mayor,
+  // otro de mayor a menor y un tercero vuelve al orden de siempre (por fecha). Se guarda en la dirección («orden=fecha.desc»).
+  const [orden, setOrden] = useState(() => {
+    const [col, dir] = String(params.get('orden') || '').split('.');
+    return (COLUMNAS_ORDEN[col] || col === 'propuesta') && ['asc', 'desc'].includes(dir) ? { col, dir } : null;
+  });
+  const ordenarPor = (col) => { lista.current?.scrollTo?.({ top: 0 }); ordenar2(col); };
+  const ordenar2 = (col) => setOrden((o) => (!o || o.col !== col ? { col, dir: 'asc' } : o.dir === 'asc' ? { col, dir: 'desc' } : null));
 
   useEffect(() => {
     // Por nombre de cuenta, alfabéticamente.
@@ -141,7 +315,7 @@ export default function ConciliacionesPage() {
 
   const consulta = useMemo(() => {
     const p = new URLSearchParams();
-    Object.entries(conFechas(filtro)).forEach(([k, v]) => { if (v) p.set(k, v); });
+    Object.entries(conFiltroLista(filtro)).forEach(([k, v]) => { if (v) p.set(k, v); });
     return p.toString();
   }, [filtro]);
 
@@ -165,23 +339,110 @@ export default function ConciliacionesPage() {
   const visibles = useMemo(() => {
     const sinAcentos = (x) => String(x || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
     const trozos = sinAcentos(texto).split(/\s+/).filter(Boolean);
-    const delTipo = tipo === 'ingreso' ? movimientos.filter((m) => Number(m.importe) > 0)
-      : tipo === 'gasto' ? movimientos.filter((m) => Number(m.importe) < 0) : movimientos;
-    if (!trozos.length) return delTipo;
+    const base = sinJust ? movimientos.filter((m) => m.falta_justificante > 0) : movimientos;
+    const delTipo = tipo === 'ingreso' ? base.filter((m) => Number(m.importe) > 0)
+      : tipo === 'gasto' ? base.filter((m) => Number(m.importe) < 0) : base;
+    const conOrden = (lista) => {
+      if (!orden) return lista;
+      const valor = orden.col === 'propuesta' ? (m) => propuestas?.porMovimiento.get(m.id)?.mejor?.puntos ?? -1 : COLUMNAS_ORDEN[orden.col];
+      const signo = orden.dir === 'desc' ? -1 : 1;
+      return [...lista].sort((a, b) => {
+        const x = valor(a); const y = valor(b);
+        const c = typeof x === 'number' && typeof y === 'number' ? x - y : String(x ?? '').localeCompare(String(y ?? ''), 'es', { numeric: true, sensitivity: 'base' });
+        return c * signo || String(a.fecha).localeCompare(String(b.fecha)) || a.id - b.id;
+      });
+    };
+    if (!trozos.length) return conOrden(delTipo);
     // Cada palabra tiene que aparecer en el concepto, el importe (como se ve o sin puntos) o la fecha.
-    return delTipo.filter((m) => {
+    return conOrden(delTipo.filter((m) => {
       const imp = formatImporte(m.importe);
       const donde = sinAcentos(`${m.concepto_bancario} ${imp} ${imp.replace(/\./g, '')} ${String(m.importe)} ${formatFechaCorta(m.fecha)}`);
       return trozos.every((x) => donde.includes(x));
-    });
-  }, [movimientos, texto, tipo]);
+    }));
+  }, [movimientos, texto, tipo, orden, propuestas, sinJust]);
+  // Con un orden elegido en la cabecera (25/12/2026, fallo visto por el usuario: «no consigo los más antiguos arriba»),
+  // la lista es UNA: antes se ordenaba dentro de cada grupo y los más antiguos, si no tenían propuesta, quedaban
+  // debajo de todos los «Con propuesta». Sin orden elegido, los dos grupos de siempre.
+  const agrupar = Boolean(propuestas) && !orden;
   const [conPropuesta, resto] = useMemo(() => {
     if (!propuestas) return [[], visibles];
+    if (!agrupar) return [visibles, []];
     const arriba = []; const abajo = [];
     for (const m of visibles) (propuestas.porMovimiento.has(m.id) ? arriba : abajo).push(m);
     return [arriba, abajo];
-  }, [visibles, propuestas]);
+  }, [visibles, propuestas, agrupar]);
   const ordenados = useMemo(() => [...conPropuesta, ...resto], [conPropuesta, resto]);
+  // La columna «Año» solo aparece si algún movimiento de la lista se imputa a otro año (22/12/2026).
+  const conAnio = useMemo(() => visibles.some((m) => m.anio_imputado), [visibles]);
+  // «Ver recibos» (23/12/2026, petición del usuario): una casilla delante de cada cargo para añadirlo o quitarlo de
+  // «Recibos a descargar» (Tesorería ▸ Recibos del banco). Por defecto, No: la vista de siempre.
+  const [verRecibos, setVerRecibos] = useState(() => params.get('recibos') === '1');
+  // Al encender o apagar «Ver recibos» (26/12/2026, petición del usuario) la lista no se mueve: la fila que estaba arriba
+  // sigue arriba, en el mismo sitio, y se ve la columna nueva de la izquierda (la casilla), aunque la lista estuviera
+  // desplazada a la derecha. El orden elegido no cambia.
+  const cambiarVerRecibos = (v) => {
+    const sec = lista.current;
+    let ancla = null;
+    if (sec) {
+      const arriba = sec.getBoundingClientRect().top + (sec.querySelector('thead')?.getBoundingClientRect().height || 0);
+      const fila = [...sec.querySelectorAll('tbody tr[data-mov]')].find((tr) => tr.getBoundingClientRect().bottom > arriba + 1);
+      if (fila) ancla = { id: fila.dataset.mov, y: fila.getBoundingClientRect().top - sec.getBoundingClientRect().top };
+    }
+    setVerRecibos(v);
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      const s2 = lista.current;
+      if (!s2) return;
+      s2.scrollLeft = 0;
+      const fila = ancla && s2.querySelector(`tbody tr[data-mov="${ancla.id}"]`);
+      if (fila) s2.scrollTop += (fila.getBoundingClientRect().top - s2.getBoundingClientRect().top) - ancla.y;
+    }));
+  };
+  // Desde un documento conciliado (23/12/2026: estrella en Facturas / Documentos): llega solo «?mov=ID». Se pone la
+  // cuenta y el año del movimiento, por fecha, para que se vea en la lista y quede elegido.
+  useEffect(() => {
+    const mov = Number(params.get('mov'));
+    if (!mov || params.get('cuenta')) return;
+    pedir(`/conciliaciones/movimientos/${mov}`).then((d) => {
+      const x = d?.movimiento;
+      if (!x) return;
+      setFiltro((f) => ({ ...f, cuenta: String(x.cuenta_id), ejercicio: String(x.fecha).slice(0, 4), por: '', estado: '', desde: '', hasta: '' }));
+      setElegido(mov);
+    }).catch(() => {});
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  // Guarda en la dirección (sin añadir pasos al historial) lo que se está viendo, para que F5 lo recupere.
+  useEffect(() => {
+    const n = new URLSearchParams();
+    if (filtro.cuenta) n.set('cuenta', filtro.cuenta);
+    if (filtro.ejercicio) n.set('ejercicio', filtro.ejercicio);
+    if (filtro.estado) n.set('estado', filtro.estado);
+    if (filtro.desde) n.set('desde', filtro.desde);
+    if (filtro.hasta) n.set('hasta', filtro.hasta);
+    if (filtro.por !== 'fiscal') n.set('por', 'fecha');
+    if (tipo) n.set('tipo', tipo);
+    if (texto) n.set('q', texto);
+    if (verRecibos) n.set('recibos', '1');
+    if (sinJust) n.set('sinjust', '1');
+    if (elegido) n.set('mov', String(elegido));
+    if (orden) n.set('orden', `${orden.col}.${orden.dir}`);
+    setParams(n, { replace: true });
+  }, [filtro, tipo, texto, verRecibos, sinJust, elegido, orden, setParams]);
+  const marcarRecibo = async (m, si) => {
+    setError('');
+    try {
+      const r = await pedir(`/recibos-banco/movimiento/${m.id}`, { method: 'PUT', body: JSON.stringify({ marcado: si }) });
+      setMovimientos((lista) => lista.map((x) => (x.id === m.id ? { ...x, recibo_estado: r.recibo_estado } : x)));
+    } catch (e) { setError(e.message); }
+  };
+  // Saldo del banco tras cada movimiento (24/12/2026, petición del usuario): solo con una cuenta elegida y la lista por
+  // fecha (el orden de siempre o la columna Fecha). Con otro orden, o varias cuentas mezcladas, no tiene sentido.
+  useEffect(() => {
+    const m = movimientos.find((x) => x.id === elegido);
+    setFilaAsistente(m ? { tipo: 'movimiento', id: m.id, texto: `Movimiento ${formatFechaCorta(m.fecha)} · ${formatImporte(m.importe)} · ${m.cuenta_alias || ''} · ${String(m.concepto_bancario || '').slice(0, 90)}` } : null);
+  }, [elegido, movimientos, setFilaAsistente]);
+  useEffect(() => () => setFilaAsistente(null), [setFilaAsistente]);
+  // «Ver saldo» Sí/No (24/12/2026, petición del usuario): por defecto siempre No (no se recuerda).
+  const verSaldo = mostrarSaldo && Boolean(filtro.cuenta) && (!orden || orden.col === 'fecha');
+  const columnas = (conAnio ? 7 : 6) + (verRecibos ? 1 : 0) + (verSaldo ? 1 : 0);   // sin la columna de la cadena (23/12/2026)
 
   // ↑ ↓ para pasar de un movimiento a otro (fuera de los campos de texto).
   useEffect(() => {
@@ -239,15 +500,7 @@ export default function ConciliacionesPage() {
     });
   };
 
-  // Cadena rota de la fila (16/12/2026, petición del usuario): quita la conciliación del movimiento.
-  const desconciliar = async (m) => {
-    setError('');
-    try {
-      const r = await pedir(`/conciliaciones/movimientos/${m.id}`, { method: 'DELETE' });
-      alCambiar(m.id, r.conciliado);
-      setVersionPanel((v) => v + 1);
-    } catch (e) { setError(e.message); }
-  };
+
 
   // Concilia y, si el cobro es menor que la renta del mes, pregunta «Cobro menor: Sí / No» antes de guardar
   // (20/12/2026, petición del usuario). Devuelve null si se cierra la pregunta sin contestar: no se guarda nada.
@@ -295,11 +548,14 @@ export default function ConciliacionesPage() {
     setAnchoPanel(n);
     try { window.localStorage.setItem(LLAVE_ANCHO, String(Math.round(n * 10) / 10)); } catch { /* modo privado */ }
   };
+  // Intercambiar panel y lista de lado (24/12/2026, petición del usuario): se recuerda por usuario.
+  const [cambiados, alternarLados] = useLadosCambiados('conciliaciones');
   const empezarArrastre = (e) => {
     e.preventDefault();
     const caja = doble.current?.getBoundingClientRect();
     if (!caja) return;
-    const mover = (ev) => guardarAncho(((ev.clientX - caja.left) / caja.width) * 100);
+    // Con los lados cambiados el panel está a la derecha: su ancho se mide desde el borde derecho.
+    const mover = (ev) => guardarAncho(((cambiados ? caja.right - ev.clientX : ev.clientX - caja.left) / caja.width) * 100);
     const soltar = () => { window.removeEventListener('pointermove', mover); window.removeEventListener('pointerup', soltar); document.body.style.cursor = ''; };
     document.body.style.cursor = 'col-resize';
     window.addEventListener('pointermove', mover);
@@ -361,6 +617,9 @@ export default function ConciliacionesPage() {
           </span>
         )}
         <Button variant="secondary" isIconOnly onClick={cargar} aria-label="Actualizar" title="Actualizar"><RefreshCw size={15} /></Button>
+      </div>
+      {/* Fila de acciones: botones y los dos toggles juntos en una sola fila (23/12/2026, petición del usuario). */}
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
         <Button variant="primary" onClick={proponer} disabled={proponiendo} leftIcon={<Sparkles size={15} />}>
           {proponiendo ? t('proponiendo', 'Buscando propuestas…') : t('proponer', 'Proponer asignación')}
         </Button>
@@ -377,28 +636,46 @@ export default function ConciliacionesPage() {
         <Button variant="secondary" onClick={() => setVerConceptos(true)} leftIcon={<ListChecks size={15} />}>
           {t('conceptos', 'Conceptos')}
         </Button>
+        {/* «Ver movimientos por año fiscal» (22/12/2026), Sí por defecto: el ejercicio muestra los movimientos imputados
+            a ese año (renta de enero cobrada el 31/12 → año siguiente). No = por la fecha del movimiento.
+            Botones y toggles en una sola fila (23/12/2026, petición del usuario). */}
+        <span className="mx-2" aria-hidden="true" />
+        <Toggle label={t('ver_por_fiscal_si', 'Ver movimientos por año fiscal')} checked={filtro.por === 'fiscal'}
+          onChange={(v) => setFiltro((f) => ({ ...f, por: v ? 'fiscal' : '' }))} />
+        <Toggle label={t('ver_recibos', 'Ver recibos')} checked={verRecibos} onChange={cambiarVerRecibos} />
+        <Toggle label={t('sin_justificante', 'Sin justificante')} checked={sinJust} onChange={setSinJust} />
+        <Toggle label={t('ver_saldo', 'Ver saldo')} checked={mostrarSaldo} onChange={setMostrarSaldo} />
+        <button type="button" onClick={alternarLados} title={t('cambiar_lados', 'Intercambiar los lados')} aria-label={t('cambiar_lados', 'Intercambiar los lados')}
+          className="rounded-md border border-border p-1.5 hover:bg-surface-hover hover:text-on-surface-hover"><ArrowLeftRight size={16} aria-hidden="true" /></button>
+        {verRecibos && <Link to="/tesoreria/recibos-banco" target="_blank" rel="noopener noreferrer" title={t('ir_recibos_ventana', 'Se abre en otra pestaña')} className="select-text text-sm font-bold underline">{t('ir_recibos', 'Recibos a descargar')}</Link>}
       </div>
       {pregunta && <PreguntaCobroMenor t={t} datos={pregunta.datos} responder={pregunta.responder} />}
-      {verConceptos && <ConceptosModal t={t} idioma={idioma} conceptos={conceptos} onClose={() => setVerConceptos(false)} alCambiar={cargarConceptos} />}
+      {verConceptos && <ConceptosModal t={t} idioma={idioma} conceptos={conceptos} onClose={() => setVerConceptos(false)} alCambiar={cargarConceptos}
+        nuevoSentido={typeof verConceptos === 'string' ? verConceptos : null} />}
       {error && <p role="alert" className="select-text font-bold text-destructive-text">{error}</p>}
       {aviso && <p role="status" className="select-text font-bold text-on-surface1">{aviso}</p>}
 
       {/* Pantalla doble: panel a la izquierda, lista a la derecha, separados por una línea que se arrastra
           (16/12/2026, petición del usuario; el ancho se recuerda). En el móvil, uno encima del otro. */}
-      <div ref={doble} className="flex min-h-0 flex-1 flex-col gap-3 lg:flex-row lg:gap-0" style={{ '--ancho-panel': `${anchoPanel}%` }}>
-        <aside className="min-h-0 overflow-auto rounded-xl border border-border bg-surface1 p-3 lg:w-[var(--ancho-panel)] lg:shrink-0" aria-label={t('titulo', 'Conciliaciones')}>
-          <Panel id={elegido} version={versionPanel} t={t} alCambiar={alCambiar} conceptos={conceptos} idioma={idioma} nombreDe={nombreDe} guardarConciliacion={guardarConciliacion} />
+      <div ref={doble} className={`flex min-h-0 flex-1 flex-col gap-3 lg:gap-0 ${cambiados ? 'lg:flex-row-reverse' : 'lg:flex-row'}`} style={{ '--ancho-panel': `${anchoPanel}%` }}>
+        <aside className="relative min-h-0 overflow-auto rounded-xl border border-border bg-surface1 p-3 lg:w-[var(--ancho-panel)] lg:shrink-0" aria-label={t('titulo', 'Conciliaciones')}>
+          <Panel id={elegido} version={versionPanel} t={t} alCambiar={alCambiar}
+            alBc={(mid, bc, enlace, falta) => setMovimientos((ms) => ms.map((x) => (x.id === mid ? { ...x, beneficio_casilla: bc, enlace, falta_justificante: falta } : x)))} alImputar={cargar} conceptos={conceptos} idioma={idioma} nombreDe={nombreDe} guardarConciliacion={guardarConciliacion}
+            alNuevoConcepto={(sentido) => setVerConceptos(sentido)} onVerFactura={setVisorFactura} />
         </aside>
         <div role="separator" aria-orientation="vertical" tabIndex={0}
           aria-label={t('divisor', 'Arrastra para cambiar el ancho del panel')} title={t('divisor', 'Arrastra para cambiar el ancho del panel')}
           aria-valuenow={Math.round(anchoPanel)} aria-valuemin={ANCHO_MIN} aria-valuemax={ANCHO_MAX}
           onPointerDown={empezarArrastre}
-          onKeyDown={(e) => { if (e.key === 'ArrowLeft') guardarAncho(anchoPanel - 2); if (e.key === 'ArrowRight') guardarAncho(anchoPanel + 2); }}
+          onKeyDown={(e) => { const d = cambiados ? -2 : 2; if (e.key === 'ArrowLeft') guardarAncho(anchoPanel - d); if (e.key === 'ArrowRight') guardarAncho(anchoPanel + d); }}
           className="group hidden w-3 shrink-0 cursor-col-resize touch-none items-stretch justify-center outline-none lg:flex">
           <span className="my-2 w-1 rounded-full bg-border transition-colors group-hover:bg-primary group-focus-visible:bg-primary" />
         </div>
 
-        <section className="min-h-0 overflow-auto rounded-xl border border-border bg-surface1" ref={lista}>
+        {/* «relative» (23/12/2026): sin él, los textos ocultos para el lector de pantalla (sr-only, que son «absolute»)
+            de las filas de abajo se colocaban respecto a la página y la alargaban: la barra de la derecha bajaba
+            hasta una pantalla vacía. Con él se quedan dentro de la lista, que es la que desplaza. */}
+        <section className="relative min-h-0 overflow-auto rounded-xl border border-border bg-surface1" ref={lista}>
           <p className="select-text p-2 text-sm text-on-surface1">
             {t('total_movimientos', '{n} movimientos · {p} sin conciliar').replace('{n}', movimientos.length).replace('{p}', pendientes)}
             {(texto.trim() || tipo) && <>{' · '}{texto.trim()
@@ -410,39 +687,54 @@ export default function ConciliacionesPage() {
             <table className="w-full text-sm">
               <thead className="sticky top-0 bg-table-header text-left text-on-table-header">
                 <tr>
-                  <th className="w-4 p-0" aria-hidden="true" />
-                  <th className="p-2">{t('col_fecha', 'Fecha')}</th>
-                  <th className="p-2">{t('col_concepto', 'Concepto')}</th>
-                  <th className="p-2 text-right">{t('col_importe', 'Importe')}</th>
-                  <th className="p-2">{t('col_estado', 'Estado')}</th>
-                  {propuestas && <th className="p-2">{t('col_propuesta', 'Propuesta')}</th>}
+                  {/* «Est» lo primero (23/12/2026, petición del usuario: corta, para juntar la columna con la fecha). La cadena
+                      de desconciliar ya no está: la estrella es la marca de conciliado; se quita desde el panel («Quitar»).
+                      Todas las cabeceras ordenan (23/12/2026). */}
+                  <Cabecera col="estado" orden={orden} onOrdenar={ordenarPor} titulo={t('col_estado', 'Estado')}>{t('col_est', 'Est')}</Cabecera>
+                  {verRecibos && <Cabecera col="recibo" orden={orden} onOrdenar={ordenarPor} titulo={t('recibo_marcar', 'Añadir a «Recibos a descargar»')} className="w-6 px-0"><span className="sr-only">{t('recibo_marcar', 'Añadir a «Recibos a descargar»')}</span></Cabecera>}
+                  <Cabecera col="fecha" orden={orden} onOrdenar={ordenarPor}>{t('col_fecha', 'Fecha')}</Cabecera>
+                  <Cabecera col="importe" orden={orden} onOrdenar={ordenarPor} derecha>{t('col_importe', 'Importe')}</Cabecera>
+                  {verSaldo && <th className="p-2 text-right" title={t('col_saldo_ayuda', 'Saldo de la cuenta después del movimiento (según el banco)')}>{t('col_saldo', 'Saldo')}</th>}
+                  <Cabecera col="concepto" orden={orden} onOrdenar={ordenarPor}>{t('col_concepto', 'Concepto')}</Cabecera>
+                  {conAnio && <Cabecera col="anio" orden={orden} onOrdenar={ordenarPor}>{t('col_anio', 'Año')}</Cabecera>}
+                  {/* «B/Casilla» (23/12/2026, petición del usuario): si cuenta en el beneficio del año y a qué casilla de la renta va. */}
+                  <Cabecera col="bc" orden={orden} onOrdenar={ordenarPor} titulo={t('col_bc_ayuda', 'Beneficio del año (SÍ/NO) / casilla de la renta (o «-»). «NO/-»: solo nota')}>{t('col_bc', 'B/Casilla')}</Cabecera>
+                  {propuestas && <Cabecera col="propuesta" orden={orden} onOrdenar={ordenarPor}>{t('col_propuesta', 'Propuesta')}</Cabecera>}
                 </tr>
               </thead>
               <tbody>
-                {propuestas && (
+                {agrupar && (
                   <tr className="bg-table-header text-on-table-header">
-                    <th colSpan={6} className="select-text p-2 text-left">{t('grupo_propuestos', 'Con propuesta ({n})').replace('{n}', conPropuesta.length)}</th>
+                    <th colSpan={columnas} className="select-text p-2 text-left">{t('grupo_propuestos', 'Con propuesta ({n})').replace('{n}', conPropuesta.length)}</th>
                   </tr>
                 )}
                 {conPropuesta.map((m) => (
-                  <Fila key={m.id} m={m} t={t} nombreDe={nombreDe} propuesta={propuestas.porMovimiento.get(m.id)} elegida={m.id === elegido}
-                    abierta={m.id === elegido || m.id === encima} verCuenta={!filtro.cuenta}
-                    onElegir={() => setElegido(m.id)} onEncima={setEncima} onConciliar={conciliarPropuesta} onDesconciliar={desconciliar} />
+                  <Fila key={m.id} m={m} t={t} nombreDe={nombreDe} propuesta={propuestas.porMovimiento.get(m.id)} conColumna elegida={m.id === elegido}
+                    abierta={m.id === elegido || m.id === encima} verCuenta={!filtro.cuenta} conAnio={conAnio} verRecibos={verRecibos} verSaldo={verSaldo} onRecibo={marcarRecibo}
+                    onElegir={() => setElegido(m.id)} onEncima={setEncima} onConciliar={conciliarPropuesta} onVerFactura={setVisorFactura} />
                 ))}
-                {propuestas && (
+                {agrupar && (
                   <tr className="bg-table-header text-on-table-header">
-                    <th colSpan={6} className="select-text p-2 text-left">{t('grupo_resto', 'Sin propuesta ({n})').replace('{n}', resto.length)}</th>
+                    <th colSpan={columnas} className="select-text p-2 text-left">{t('grupo_resto', 'Sin propuesta ({n})').replace('{n}', resto.length)}</th>
                   </tr>
                 )}
                 {resto.map((m) => (
-                  <Fila key={m.id} m={m} t={t} nombreDe={nombreDe} elegida={m.id === elegido} verCuenta={!filtro.cuenta} conColumna={Boolean(propuestas)}
-                    onElegir={() => setElegido(m.id)} onEncima={setEncima} onDesconciliar={desconciliar} />
+                  <Fila key={m.id} m={m} t={t} nombreDe={nombreDe} elegida={m.id === elegido} verCuenta={!filtro.cuenta} conColumna={Boolean(propuestas)} conAnio={conAnio} verRecibos={verRecibos} verSaldo={verSaldo} onRecibo={marcarRecibo}
+                    onElegir={() => setElegido(m.id)} onEncima={setEncima} onVerFactura={setVisorFactura} />
                 ))}
               </tbody>
             </table>
           )}
         </section>
       </div>
+      {visorFactura && (
+        <VisorFactura archivo={visorFactura.archivo} propiedadId={visorFactura.ruta} tiposHacienda={TIPOS_HACIENDA}
+          nombreHacienda={(v) => tDoc(`hacienda_${v}`, (TIPOS_HACIENDA.find(([k]) => k === v) || [null, v])[1])}
+          onCerrar={() => { setVisorFactura(null); setVersionPanel((v) => v + 1); }} onGuardado={() => {}} onDatos={null}
+          onDescargar={async (a) => {
+            try { const { data } = await pedir(`/files/${a.id}/descarga`); const e = document.createElement('a'); e.href = data.url; e.rel = 'noopener'; document.body.appendChild(e); e.click(); e.remove(); } catch { /* sin descarga */ }
+          }} />
+      )}
     </div>
   );
 }
@@ -482,6 +774,8 @@ function textoPropuesta(p, t, nombreDe) {
     return `${p.contrato_codigo} · ${t('entrada', 'Entrada')}: ${nombreDe('FIANZA_COBRADA')} ${formatImporte(f?.importe || 0)}`
       + `${r ? ` + ${nombreDe('RENTA')} ${nombreMes(r.periodo)} ${formatImporte(r.importe)}` : ''}${quien}`;
   }
+  // Propuesta de un concepto sin contrato ni factura (22/12/2026): «Cuota de comunidad».
+  if (!p.contrato_id && !p.factura_id && p.concepto && p.concepto !== 'RENTA') return `${nombreDe(p.concepto)}${p.detalle ? ` · ${p.detalle}` : ''}`;
   // Devolución de renta (16/12/2026): gasto con contrato y mes.
   return p.tipo === 'INGRESO' || p.contrato_id
     ? `${p.contrato_codigo} · ${nombreMes(p.periodo)} · ${nombreDe(p.concepto || 'RENTA')}${quien}`
@@ -492,35 +786,94 @@ function textoPropuesta(p, t, nombreDe) {
  * Una fila de la lista. Con propuesta, la última columna la enseña: resumida, y entera con el botón
  * «Conciliar» al pasar el cursor por encima o al elegir la fila (petición del usuario, 13/12/2026).
  */
-function Fila({ m, t, nombreDe, propuesta, elegida, abierta, verCuenta, conColumna, onElegir, onEncima, onConciliar, onDesconciliar }) {
+function Fila({ m, t, nombreDe, propuesta, elegida, abierta, verCuenta, conColumna, conAnio, verRecibos = false, verSaldo = false, onRecibo, onElegir, onEncima, onConciliar, onVerFactura }) {
   const [trabajando, setTrabajando] = useState(false);
+  const navegar = useNavigate();
   const p = propuesta;
-  const etiqueta = Number(m.importe) > 0 ? t('desconciliar_ingreso', 'Ingreso conciliado: pulsa para desconciliar') : t('desconciliar_gasto', 'Gasto conciliado: pulsa para desconciliar');
   return (
-    <tr data-mov={m.id} className={claseFila(m, elegida)} onClick={onElegir} aria-selected={elegida}
+    // Vista «Ver recibos» (23/12/2026, petición del usuario): un clic en cualquier punto de la fila de un cargo la elige
+    // y además la marca o desmarca para «Recibos a descargar» (no hace falta atinar en el cuadro).
+    <tr data-mov={m.id} className={claseFila(m, elegida)} aria-selected={elegida}
+      // Se arrastra a «Compensación» del panel para elegirla (25/12/2026, petición del usuario). Solo sin conciliar del todo.
+      draggable={m.conciliado !== 'SI'}
+      onDragStart={(e) => { e.dataTransfer.setData('application/x-alkim-mov', String(m.id)); e.dataTransfer.setData('text/plain', String(m.concepto_bancario || m.id)); e.dataTransfer.effectAllowed = 'link'; }}
+      onClick={() => {
+        onElegir?.();
+        if (verRecibos && Number(m.importe) < 0 && m.recibo_estado !== 'GUARDADO') onRecibo?.(m, !m.recibo_estado);
+      }}
       onMouseEnter={() => onEncima(m.id)} onMouseLeave={() => onEncima(null)}>
-      {/* Cadena rota delante (16/12/2026, petición del usuario; antes un punto de color), del mismo
-          color que el texto de la fila (20/12/2026). Al pulsarla se quita la conciliación del movimiento. */}
-      <td className="w-6 py-1 pl-1 pr-0 align-top">
-        {m.conciliado !== 'NO' && (
-          <button type="button" aria-label={etiqueta} title={etiqueta} disabled={trabajando}
-            onClick={async (e) => { e.stopPropagation(); setTrabajando(true); try { await onDesconciliar?.(m); } finally { setTrabajando(false); } }}
-            className="rounded p-0.5 hover:bg-surface-hover hover:text-on-surface-hover">
-            <Unlink size={16} strokeWidth={2.5} />
+      {/* Estado lo primero (23/12/2026, petición del usuario). Conciliado: estrella azul (del tema) que lleva al
+          documento con el que se concilió (factura, recibo, póliza) o, si es una renta, a su contrato. ✗ sin conciliar.
+          Parcial sigue con ⚠ y texto (las partes no suman el importe; casi siempre es un error). */}
+      <td className="select-text whitespace-nowrap p-2 align-top"
+        title={m.conciliado === 'PARCIAL' ? t('aviso_partes_corto', 'Las partes conciliadas no suman el importe del movimiento') : undefined}>
+        {m.conciliado === 'PARCIAL' && <><span className="font-black" aria-hidden="true">⚠ </span>{t(`estado_${m.conciliado}`, m.conciliado)}</>}
+        {m.conciliado === 'SI' && (
+          <button type="button" className="inline-flex items-center rounded p-0.5 hover:opacity-80 disabled:cursor-default"
+            disabled={!m.enlace}
+            title={m.enlace?.tipo === 'contrato' ? t('ir_contrato', 'Conciliado: ver el contrato') : m.enlace ? t('ir_documento', 'Conciliado: ver el documento') : t('estado_SI', 'Conciliado')}
+            aria-label={m.enlace?.tipo === 'contrato' ? t('ir_contrato', 'Conciliado: ver el contrato') : m.enlace ? t('ir_documento', 'Conciliado: ver el documento') : t('estado_SI', 'Conciliado')}
+            onClick={(e) => {
+              e.stopPropagation();
+              if (m.enlace?.factura && onVerFactura) onVerFactura(m.enlace.factura);   // datos + PDF (23/12/2026)
+              else if (m.enlace?.tipo === 'documento') verDocumento(m.enlace.id);
+              else if (m.enlace?.tipo === 'contrato') navegar(`/cartera/propiedades?${m.enlace.propiedad_id ? `id=${m.enlace.propiedad_id}&` : ''}pestana=contratos&contrato=${m.enlace.id}`);
+            }}>
+            <Star size={18} strokeWidth={2} fill="var(--color-primary)" aria-hidden="true" />
           </button>
         )}
+        {m.conciliado === 'NO' && (
+          <span className="inline-flex items-center" title={t('estado_NO', 'Sin conciliar')}>
+            <X size={18} strokeWidth={3} aria-hidden="true" />
+            <span className="sr-only">{t('estado_NO', 'Sin conciliar')}</span>
+          </span>
+        )}
       </td>
+      {/* Casilla «Recibos a descargar» (23/12/2026): solo en los cargos; «¿Recibo?» si suele necesitarlo y no está. */}
+      {verRecibos && (
+        <td className="w-6 p-1 align-top">
+          {Number(m.importe) < 0 && (
+            <span className="flex flex-col items-center">
+              {/* 23/12/2026, petición del usuario: un clic marca (cuadro con tic) y lo añade a «Recibos a descargar»;
+                  otro clic lo desmarca y lo quita de la lista. Cuadro e icono en el color del texto de la fila (NORMAS §17). */}
+              <button type="button" role="checkbox" aria-checked={Boolean(m.recibo_estado)} disabled={m.recibo_estado === 'GUARDADO'}
+                className="inline-flex text-current disabled:opacity-60"
+                aria-label={`${t('recibo_marcar', 'Añadir a «Recibos a descargar»')}: ${m.concepto_bancario}`}
+                title={m.recibo_estado ? t(`est_${m.recibo_estado}`, m.recibo_estado) : t('recibo_marcar', 'Añadir a «Recibos a descargar»')}
+                /* Sin onClick propio: el clic (o Intro/espacio) sube a la fila, que elige y marca/desmarca. */>
+                {/* Marcado: cuadro con una X dentro; desmarcado: cuadro vacío (23/12/2026, petición del usuario). */}
+                {m.recibo_estado ? <SquareX size={18} aria-hidden="true" /> : <Square size={18} aria-hidden="true" />}
+              </button>
+              {!m.recibo_estado && m.necesita_recibo && (
+                <span className="select-text whitespace-nowrap text-[10px] font-black" title={t('recibo_sugerido_ayuda', 'Este cargo suele necesitar el recibo del banco (impuestos y tasas).')}>
+                  {t('recibo_sugerido', '¿Recibo?')}
+                </span>
+              )}
+            </span>
+          )}
+        </td>
+      )}
       <td className="select-text whitespace-nowrap p-2 align-top">{formatFechaCorta(m.fecha)}</td>
+      {/* 22/12/2026, petición del usuario: el importe delante del concepto y, detrás, el año al que se imputa lo conciliado
+          cuando no es el del movimiento (p. ej. la renta de enero de 2026 cobrada el 31/12/2025). */}
+      <td className="select-text whitespace-nowrap p-2 text-right align-top font-mono">{formatImporte(m.importe)}</td>
+      {verSaldo && <td className="select-text whitespace-nowrap p-2 text-right align-top font-mono">{m.saldo_posterior == null ? '' : formatImporte(m.saldo_posterior)}</td>}
       <td className="select-text p-2 align-top">
         {m.concepto_bancario}
         {verCuenta && <span className="block text-xs opacity-80">{m.cuenta_alias}</span>}
       </td>
-      <td className="select-text whitespace-nowrap p-2 text-right align-top font-mono">{formatImporte(m.importe)}</td>
-      {/* Conciliado en parte (17/12/2026, petición del usuario): las partes no suman el importe; casi siempre es un error. */}
-      <td className="select-text whitespace-nowrap p-2 align-top"
-        title={m.conciliado === 'PARCIAL' ? t('aviso_partes_corto', 'Las partes conciliadas no suman el importe del movimiento') : undefined}>
-        {m.conciliado === 'PARCIAL' && <span className="font-black" aria-hidden="true">⚠ </span>}
-        {t(`estado_${m.conciliado}`, m.conciliado)}
+      {conAnio && (
+        <td className="select-text whitespace-nowrap p-2 align-top font-mono font-black"
+          title={m.anio_imputado ? t('anio_imputado_ayuda', 'Se imputa al año {a}').replace('{a}', m.anio_imputado) : undefined}>
+          {m.anio_imputado || ''}
+        </td>
+      )}
+      <td className="select-text whitespace-nowrap p-2 align-top font-mono font-bold">
+        {m.beneficio_casilla || ''}
+        {/* Va a la renta y le falta el justificante (24/12/2026, petición del usuario). */}
+        {m.falta_justificante > 0 && (
+          <span className="block text-xs font-black" title={t('falta_justificante', 'Falta el justificante (va a la renta)')}>⚠ {t('falta_just_corto', 'Sin justif.')}</span>
+        )}
       </td>
       {p && (
         <td className="select-text p-2 align-top">
@@ -550,8 +903,34 @@ function Fila({ m, t, nombreDe, propuesta, elegida, abierta, verCuenta, conColum
   );
 }
 
+/**
+ * A qué año (o mes de renta) se imputa una parte conciliada (22/12/2026, petición del usuario). Renta: el mes (la de enero
+ * de 2026 cobrada el 31/12/2025). Factura: su «Año (ejercicio)». Lo demás: el año fiscal (vacío = el del movimiento).
+ */
+function Imputacion({ c, m, t, onGuardar }) {
+  const anioMov = String(m.fecha || '').slice(0, 4);
+  const inicial = c.periodo ? String(c.periodo).slice(0, 7) : c.factura_id ? String(c.factura_ejercicio || String(c.fecha_factura || '').slice(0, 4)) : String(c.anio_fiscal || '');
+  const [valor, setValor] = useState(inicial);
+  useEffect(() => { setValor(inicial); }, [inicial]);
+  const etiqueta = c.periodo ? t('imputar_mes', 'Mes de la renta') : c.factura_id ? t('imputar_anio_factura', 'Año (ejercicio) de la factura') : t('imputar_anio', 'Año fiscal');
+  const cambiado = valor !== inicial && (c.periodo ? /^\d{4}-\d{2}$/.test(valor) : (valor === '' ? !c.factura_id : /^\d{4}$/.test(valor)));
+  const guardar = () => onGuardar(c.periodo ? { periodo: valor } : { anio: valor === '' ? null : Number(valor) });
+  return (
+    <div className="mt-1 flex flex-wrap items-center gap-2" role="group" aria-label={etiqueta}>
+      <span className="select-text text-xs font-bold">{etiqueta}</span>
+      {c.periodo ? (
+        <input type="month" className="input-base w-auto py-0.5 font-mono text-on-surface1" value={valor} onChange={(e) => setValor(e.target.value)} aria-label={etiqueta} />
+      ) : (
+        <input type="number" min="1990" max="2100" className="input-base w-[9ch] py-0.5 font-mono text-on-surface1" value={valor} placeholder={anioMov}
+          onChange={(e) => setValor(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && cambiado) guardar(); }} aria-label={etiqueta} />
+      )}
+      {cambiado && <Button size="xs" variant="primary" onClick={guardar}>{t('imputar_guardar', 'Cambiar')}</Button>}
+    </div>
+  );
+}
+
 /** El panel de la izquierda: el movimiento, lo ya conciliado, las propuestas y la elección a mano. */
-function Panel({ id, version, t, alCambiar, conceptos, idioma, nombreDe, guardarConciliacion }) {
+function Panel({ id, version, t, alCambiar, alBc, alImputar, conceptos, idioma, nombreDe, guardarConciliacion, alNuevoConcepto, onVerFactura }) {
   const [datos, setDatos] = useState(null);
   const [cargando, setCargando] = useState(false);
   const [error, setError] = useState('');
@@ -561,7 +940,12 @@ function Panel({ id, version, t, alCambiar, conceptos, idioma, nombreDe, guardar
   const cargar = useCallback(async () => {
     if (!id) { setDatos(null); return; }
     setCargando(true); setError('');
-    try { setDatos(await pedir(`/conciliaciones/movimientos/${id}`)); }
+    try {
+      const d = await pedir(`/conciliaciones/movimientos/${id}`);
+      setDatos(d);
+      // «B/Casilla» de la fila al día (23/12/2026): sin recargar la lista entera.
+      if (d?.beneficio_casilla !== undefined) alBc?.(id, d.beneficio_casilla, d.enlace || null, d.falta_justificante || 0);
+    }
     catch (e) { setError(e.message); setDatos(null); }
     finally { setCargando(false); }
   }, [id, version]); // eslint-disable-line react-hooks/exhaustive-deps -- `version`: conciliado desde la lista
@@ -589,6 +973,13 @@ function Panel({ id, version, t, alCambiar, conceptos, idioma, nombreDe, guardar
       const r = await guardarConciliacion({ movimiento_id: m.id, ...cuerpo });
       if (!r) return;
       alCambiar(m.id, r.conciliado);
+      // Compensación: la otra mitad se repinta con el estado que dice el servidor (25/12/2026: antes se ponía «SI» a
+      // ciegas y una compensación en parte, 950 de 954 €, salía conciliada en vez de «Parcial»).
+      for (const o of r.otros || []) alCambiar(o.id, o.conciliado);
+      // Sin `otros` (backend aún sin reiniciar): se lee el estado del otro movimiento.
+      if (!r.otros && cuerpo.compensa_movimiento_id) {
+        pedir(`/conciliaciones/movimientos/${cuerpo.compensa_movimiento_id}`).then((d) => { if (d?.movimiento) alCambiar(d.movimiento.id, d.movimiento.conciliado); }).catch(() => {});
+      }
       await cargar();
     } catch (e) { setError(e.message); }
   };
@@ -602,6 +993,28 @@ function Panel({ id, version, t, alCambiar, conceptos, idioma, nombreDe, guardar
       alCambiar(m.id, r.conciliado);
       setEditando(null);
       await cargar();
+    } catch (e) { setError(e.message); }
+  };
+  // «Gasto del año» y «Casilla IRPF» de una conciliación ya hecha (23/12/2026).
+  const cambiarEfecto = async (cid, v) => {
+    setError('');
+    try {
+      await pedir(`/conciliaciones/${cid}/efecto`, { method: 'PATCH', body: JSON.stringify({ efecto_beneficio: v.efecto, casilla_irpf: v.casilla || null }) });
+      await cargar();
+    } catch (e) { setError(e.message); }
+  };
+  // Nota editable (23/12/2026, petición del usuario).
+  const cambiarNotas = async (cid, notas) => {
+    await pedir(`/conciliaciones/${cid}/notas`, { method: 'PATCH', body: JSON.stringify({ notas }) });
+    await cargar();
+  };
+  // Año / mes al que se imputa una parte (22/12/2026, petición del usuario).
+  const cambiarImputacion = async (cid, cuerpo) => {
+    setError('');
+    try {
+      await pedir(`/conciliaciones/${cid}/imputacion`, { method: 'PATCH', body: JSON.stringify(cuerpo) });
+      await cargar();
+      alImputar?.();   // la lista vuelve a leer la columna «Año»
     } catch (e) { setError(e.message); }
   };
   // «Cobro menor» (20/12/2026): cambiar la respuesta desde «Conciliado con».
@@ -625,8 +1038,11 @@ function Panel({ id, version, t, alCambiar, conceptos, idioma, nombreDe, guardar
     try {
       const r = await pedir(`/conciliaciones/${cid}`, { method: 'DELETE' });
       alCambiar(m.id, r.conciliado);
+      for (const o of r.otros || []) alCambiar(o.id, o.conciliado);   // la otra mitad de una compensación
       setQuitando(null);
       await cargar();
+      // Si era una compensación, la otra mitad también se ha quitado: se recarga la lista para verla bien.
+      if (datos?.conciliaciones?.some((x) => x.id === cid && x.compensa_movimiento_id)) await alImputar?.();
     } catch (e) { setError(e.message); }
   };
 
@@ -697,18 +1113,35 @@ function Panel({ id, version, t, alCambiar, conceptos, idioma, nombreDe, guardar
                             </p>
                           </div>
                         )}
-                        {c.notas && <p>{c.notas}</p>}
+                        <NotaEditable c={c} t={t} onGuardar={(x) => cambiarNotas(c.id, x)} />
                       </>
                     ) : (
                       <>
                         <p className="font-black">{nombreConcepto(c, idioma)}</p>
+                        {/* «Gasto del año» y «Casilla IRPF» de esta conciliación (23/12/2026, petición del usuario): se ven y se
+                            cambian aquí; sin tocar, los del concepto. */}
+                        {/* 24/12/2026 (petición del usuario): también los ingresos sueltos (p. ej. lo que paga la vendedora
+                            por la aluminosis, que compensa la comunidad: suma en el beneficio y resta en la casilla 0109). */}
+                        {!c.factura_id && !c.contrato_id && (c.tipo === 'GASTO' ? conEfecto(c.concepto_codigo) : conEfectoIngreso(c.concepto_codigo)) && (
+                          <EfectoGasto t={t} ingreso={c.tipo !== 'GASTO'}
+                            valor={c.efecto_beneficio ? { efecto: c.efecto_beneficio, casilla: c.casilla_irpf || '' }
+                              : { efecto: c.concepto_efecto_beneficio || 'BENEFICIO', casilla: c.concepto_efecto_beneficio === 'BENEFICIO_RENTA' ? (c.concepto_casilla || '') : '' }}
+                            onChange={(v) => cambiarEfecto(c.id, v)} />
+                        )}
+                        {/* Justificante de la parte (24/12/2026, petición del usuario; antes solo la póliza de la prima de
+                            seguro): ver, quitar, elegir uno de la app o subir un PDF. Aviso si va a la renta y no lo tiene. */}
+                        <Justificante c={c} t={t} parte={datos.partes_bc?.[c.id]} onCambio={cargar} onVer={onVerFactura} />
+                        {/* Compensación (23/12/2026): con qué movimiento se anula. */}
+                        {c.compensa_info && (
+                          <p>{t('compensado_con', 'Compensado con el movimiento del {f} ({c})').replace('{f}', c.compensa_info.split('|')[0]).replace('{c}', c.compensa_info.split('|')[1] || '')}</p>
+                        )}
                         {c.concepto_codigo === RESERVA_PERDIDA && (
                           <div className="my-1 rounded-md border border-border bg-surface1 p-2 text-on-surface1">
                             <SiNo t={t} titulo={t('suma_ingresos', 'Sumar a ingresos de alquiler')} valor={c.suma_ingresos} onChange={(v) => cambiarSumaIngresos(c.id, v)} />
                             <p className="mt-1">{c.suma_ingresos ? t('suma_si', 'Suma en los ingresos del piso (casilla 0102) en el año del cobro.') : t('suma_no', 'No cuenta en la declaración.')}</p>
                           </div>
                         )}
-                        {c.notas && <p>{c.notas}</p>}
+                        <NotaEditable c={c} t={t} onGuardar={(x) => cambiarNotas(c.id, x)} siempre />
                       </>
                     )}
                     <p className="mt-1 font-bold">
@@ -729,6 +1162,7 @@ function Panel({ id, version, t, alCambiar, conceptos, idioma, nombreDe, guardar
                         </>
                       )}
                     </p>
+                    <Imputacion c={c} m={m} t={t} onGuardar={(cuerpo) => cambiarImputacion(c.id, cuerpo)} />
                   </div>
                   <Button size="xs" variant="secondary" onClick={() => setQuitando(c.id)}>{t('quitar', 'Quitar')}</Button>
                 </div>
@@ -754,7 +1188,7 @@ function Panel({ id, version, t, alCambiar, conceptos, idioma, nombreDe, guardar
           {propuestas.length === 0 && <p className="select-text text-sm">{t('sin_propuestas', 'No encuentro nada que cuadre. Puedes elegirlo a mano.')}</p>}
           <ul className="flex flex-col gap-1">
             {propuestas.map((p, i) => (
-              <li key={`${p.contrato_id || p.factura_id}-${p.periodo || ''}-${p.entrada ? 'E' : ''}`} className="rounded-lg border border-border p-2">
+              <li key={`${p.contrato_id || p.factura_id || p.concepto}-${p.periodo || ''}-${p.entrada ? 'E' : ''}`} className="rounded-lg border border-border p-2">
                 <div className="flex items-start justify-between gap-2">
                   <div className="select-text text-sm">
                     <p className="font-bold">
@@ -782,28 +1216,201 @@ function Panel({ id, version, t, alCambiar, conceptos, idioma, nombreDe, guardar
         <p className="select-text text-sm">{t('anadir_lleno', 'El pago está asignado entero. Para añadir otra factura o mensualidad, baja antes el importe de una (lápiz) o quítala.')}</p>
       )}
       {(ingreso
-        ? <AManoIngreso m={m} t={t} conciliar={conciliar} conceptos={conceptos} idioma={idioma} />
-        : <AManoGasto m={m} t={t} conciliar={conciliar} conceptos={conceptos} idioma={idioma} />)}
+        ? <AManoIngreso m={m} t={t} conciliar={conciliar} conceptos={conceptos} idioma={idioma} alNuevoConcepto={alNuevoConcepto} />
+        : <AManoGasto m={m} t={t} conciliar={conciliar} conceptos={conceptos} idioma={idioma} alNuevoConcepto={alNuevoConcepto} />)}
+    </div>
+  );
+}
+
+/** ¿Esta conciliación (o este concepto a mano) lleva «Gasto del año» y «Casilla IRPF»? Gastos sueltos: no facturas,
+ * ni contratos, ni compensaciones, ni la cuota de comunidad (su casilla la pone su cálculo), ni el préstamo. */
+const conEfecto = (codigo, destino = 'NADA') => destino === 'NADA' && !COMPENSACION.includes(codigo) && !['CUOTA_COMUNIDAD', 'PRESTAMO', 'FACTURA'].includes(codigo);
+/** Lo mismo para un ingreso (24/12/2026): los sueltos; no rentas, fianzas, reservas, traspasos ni compensaciones. */
+const conEfectoIngreso = (codigo, destino = 'NADA') => destino === 'NADA' && !COMPENSACION.includes(codigo)
+  && !['RENTA', 'DEVOLUCION_RENTA', 'SUMINISTROS', 'RESERVA', 'RESERVA_NO_CONFIRMADA', 'FIANZA_COBRADA', 'INCASOL_RECUPERADA', 'TRASPASO_ENTRADA'].includes(codigo);
+
+/** Lo que trae un concepto por defecto: { efecto: NADA | BENEFICIO | BENEFICIO_RENTA, casilla }. */
+function efectoDelConcepto(k) {
+  if (!k) return { efecto: 'BENEFICIO', casilla: '' };
+  return { efecto: k.efecto_beneficio || 'BENEFICIO', casilla: k.efecto_beneficio === 'BENEFICIO_RENTA' ? (k.casilla_irpf || '') : '' };
+}
+
+/**
+ * «Gasto del año» y «Casilla IRPF» (23/12/2026, petición del usuario). Marcado = resta en el beneficio del año; sin
+ * marcar = solo una nota informativa (y sin casilla). La casilla, si va a la renta. `valor` = { efecto, casilla }.
+ */
+function EfectoGasto({ t, valor, onChange, disabled = false, ingreso = false }) {
+  const gasto = valor.efecto !== 'NADA';
+  const casilla = valor.efecto === 'BENEFICIO_RENTA' ? valor.casilla : '';
+  const poner = (g, c) => onChange(!g ? { efecto: 'NADA', casilla: '' } : c ? { efecto: 'BENEFICIO_RENTA', casilla: c } : { efecto: 'BENEFICIO', casilla: '' });
+  // Dentro de la tarjeta (23/12/2026, petición del usuario): «Casilla IRPF» y su lista en la misma fila, sin filas en
+  // blanco y sin salirse; la lista cerrada enseña solo el código («0106»), la abierta el texto entero.
+  const opciones = [['', t('no_va_renta', 'No va a la renta')], ...CASILLAS_IRPF.filter(([c]) => c !== 'NO')];
+  return (
+    <div className="flex min-w-0 max-w-full flex-col gap-1" onClick={(e) => e.stopPropagation()}>
+      <label className="flex items-center gap-2 text-sm font-bold">
+        <input type="checkbox" className="h-4 w-4" checked={gasto} disabled={disabled} onChange={(e) => poner(e.target.checked, casilla)} />
+        <span className="select-text">{ingreso ? t('ingreso_del_anio', 'Ingreso del año (suma en el beneficio)') : t('gasto_del_anio', 'Gasto del año (resta en el beneficio)')}</span>
+      </label>
+      {gasto ? (
+        <label className="flex min-w-0 max-w-full items-center gap-2">
+          <span className="select-text shrink-0 text-xs font-bold">{ingreso ? t('casilla_irpf_resta', 'Casilla IRPF (resta de ese gasto)') : t('casilla_irpf', 'Casilla IRPF')}</span>
+          <span className="min-w-0 max-w-full" style={{ width: `calc(${Math.max(16, t('no_va_renta', 'No va a la renta').length)}ch + 3rem)` }}>
+            <SelectLista value={casilla} disabled={disabled} onChange={(v) => poner(true, v)} ariaLabel={t('casilla_irpf', 'Casilla IRPF')}
+              opciones={opciones.map(([c, txt]) => ({ value: c, label: c ? `${c} · ${txt}` : txt, resumen: c || txt }))}
+              className="input-base h-8 w-full rounded-md border-border bg-background px-2 text-sm font-bold" />
+          </span>
+        </label>
+      ) : <span className="select-text text-xs font-bold">{t('solo_nota', 'Sin marcar: solo es una nota informativa')}</span>}
     </div>
   );
 }
 
 /**
+ * Cómo cuenta un concepto de gasto (23/12/2026, petición del usuario): en el Beneficio anual y en la renta. null si no
+ * se sabe decir en una línea (p. ej. los de ingreso).
+ */
+function comoCuentaGasto(k, t) {
+  if (!k || k.sentido !== 'GASTO') return null;
+  const nota = t('cuenta_nota', 'Solo nota: no resta en el beneficio ni va a la renta');
+  const beneficio = t('cuenta_beneficio', 'Resta en el beneficio (gasto no deducible). No va a la renta');
+  const renta = (c) => t('cuenta_renta', 'Resta en el beneficio y va a la renta, casilla {c}').replace('{c}', c || '—');
+  if (k.efecto_beneficio === 'NADA') return nota;
+  if (k.efecto_beneficio === 'BENEFICIO_RENTA') return renta(k.casilla_irpf);
+  if (k.efecto_beneficio === 'BENEFICIO') return beneficio;
+  // Los del sistema sin «Cómo cuenta» guardado: como los trata services/beneficioAnual.js.
+  if (k.codigo === 'FACTURA') return t('cuenta_factura', 'Como la factura: su carpeta dice si va a la renta y a qué casilla');
+  if (k.codigo === 'CUOTA_COMUNIDAD') return renta('0109');
+  if (['OTRO_GASTO', 'COMISION', 'IMPUESTO'].includes(k.codigo)) return beneficio;
+  if (String(k.codigo).startsWith('COMPENSACION')) return t('cuenta_compensacion', 'Ni gasto ni ingreso: se anula con el otro movimiento');
+  return null;
+}
+
+/**
  * Selector de concepto (16/12/2026): los activos del sentido del movimiento, en el idioma de la web.
  */
-function SelectConcepto({ t, conceptos, idioma, sentido, value, onChange }) {
-  const lista = conceptos.filter((k) => k.sentido === sentido && k.activo);
+/** Conceptos por orden alfabético en el idioma de la web (25/12/2026, petición del usuario). */
+const alfabetico = (lista, idioma) => [...lista].sort((a, b) => nombreConcepto(a, idioma).localeCompare(nombreConcepto(b, idioma), idioma, { sensitivity: 'base', numeric: true }));
+
+function SelectConcepto({ t, conceptos, idioma, sentido, value, onChange, alNuevo }) {
+  const lista = alfabetico(conceptos.filter((k) => k.sentido === sentido && k.activo), idioma);
+  // Botón «+» (22/12/2026, petición del usuario): abre «Nuevo concepto» con el tipo (ingreso o gasto) ya puesto.
+  const textoNuevo = sentido === 'INGRESO' ? t('nuevo_concepto_ingreso', 'Nuevo concepto de ingreso') : t('nuevo_concepto_gasto', 'Nuevo concepto de gasto');
   return (
-    <label className="flex min-w-0 flex-col gap-1">
-      <span className="select-text text-xs font-bold">{t('concepto', 'Qué es')}</span>
-      <select className="input-base w-auto max-w-full" value={value} onChange={(e) => onChange(e.target.value)}>
-        {lista.map((k) => <option key={k.id} value={k.codigo}>{nombreConcepto(k, idioma)}</option>)}
-      </select>
-    </label>
+    <div className="flex min-w-0 flex-col gap-1">
+      <div className="flex min-w-0 items-end gap-2">
+      <label className="flex min-w-0 flex-col gap-1">
+        <span className="select-text text-xs font-bold">{t('concepto', 'Qué es')}</span>
+        <select className="input-base w-auto max-w-full" value={value} onChange={(e) => onChange(e.target.value)}>
+          {lista.map((k) => <option key={k.id} value={k.codigo}>{nombreConcepto(k, idioma)}</option>)}
+        </select>
+      </label>
+      {alNuevo && <BotonAnadir pequeno texto={textoNuevo} onClick={() => alNuevo(sentido)} />}
+      </div>
+      {/* Cómo cuenta el elegido, antes de conciliar (23/12/2026). */}
+      {/* Sin «Gasto del año» / «Casilla IRPF» debajo (facturas, compensación, comunidad…): se dice cómo cuenta. */}
+      {!conEfecto(value, lista.find((k) => k.codigo === value)?.destino) && comoCuentaGasto(lista.find((k) => k.codigo === value), t) && (
+        <p className="select-text text-xs font-bold">{comoCuentaGasto(lista.find((k) => k.codigo === value), t)}</p>
+      )}
+    </div>
   );
 }
 
 const RESERVA_PERDIDA = 'RESERVA_NO_CONFIRMADA';
+const COMPENSACION = ['COMPENSACION_G', 'COMPENSACION_I'];   // compensación entre dos movimientos (23/12/2026)
+
+/**
+ * Compensación (23/12/2026, petición del usuario): este movimiento y otro del mismo importe y signo contrario se anulan
+ * (ni gasto ni ingreso). Lista los movimientos sin conciliar que encajan (±60 días, el más cercano primero) y concilia
+ * los dos a la vez.
+ * 24/12/2026 (petición del usuario): si se escribe un «Importe a asignar», solo salen los movimientos de ese importe
+ * (para compensar en parte, p. ej. una devolución parcial) y se compensa ese importe; si está vacío, los del importe
+ * que le queda al movimiento.
+ */
+function Compensar({ m, t, concepto, conciliar, importe = '' }) {
+  const [lista, setLista] = useState(null);
+  const [notas, setNotas] = useState('');
+  // Arrastrar una fila de la lista aquí (25/12/2026, petición del usuario): sirve para compensar con un movimiento de
+  // otro importe, p. ej. 950 € con una transferencia de 954 € (los 4 € de comisión se concilian después como gasto).
+  const [soltado, setSoltado] = useState(null);   // { x, error }
+  const [encima, setEncima] = useState(false);
+  useEffect(() => { setSoltado(null); }, [m.id]);
+  const soltar = async (e) => {
+    e.preventDefault(); setEncima(false);
+    const id = Number(e.dataTransfer.getData('application/x-alkim-mov'));
+    if (!id) return;
+    if (id === Number(m.id)) { setSoltado({ error: t('compensar_mismo', 'Un movimiento no se compensa consigo mismo.') }); return; }
+    try {
+      const d = await pedir(`/conciliaciones/movimientos/${id}`);
+      const x = d?.movimiento;
+      if (!x) throw new Error(t('compensar_no_visto', 'No encuentro ese movimiento.'));
+      if (Math.sign(Number(x.importe)) === Math.sign(Number(m.importe))) throw new Error(t('compensar_signo', 'Tiene que ser de signo contrario (un cobro con un pago).'));
+      if (Math.abs(Number(x.libre)) < 0.005) throw new Error(t('compensar_sin_libre', 'Ese movimiento ya está conciliado del todo.'));
+      setSoltado({ x });
+    } catch (err) { setSoltado({ error: err.message }); }
+  };
+  const escrito = Math.abs(aNumero(importe));
+  const buscado = Number.isFinite(escrito) && escrito > 0 ? Math.min(escrito, Math.abs(Number(m.libre))) : Math.abs(Number(m.libre));
+  const cuanto = Math.sign(Number(m.libre)) * Math.round(buscado * 100) / 100;   // con el signo de este movimiento
+  useEffect(() => {
+    setLista(null);
+    const pausa = setTimeout(() => {
+      pedir(`/conciliaciones/movimientos/${m.id}/compensables?importe=${buscado}`).then((r) => setLista(r.movimientos || [])).catch(() => setLista([]));
+    }, 300);
+    return () => clearTimeout(pausa);
+  }, [m.id, m.libre, buscado]);
+  if (lista == null) return <Spinner />;
+  const x = soltado?.x;
+  const conX = x ? Math.min(buscado, Math.abs(Number(x.libre))) : 0;               // lo que se compensa con el soltado
+  const cuantoX = Math.sign(Number(m.libre)) * Math.round(conX * 100) / 100;
+  const quedaOtro = x ? Math.round((Math.abs(Number(x.libre)) - conX) * 100) / 100 : 0;
+  const quedaEste = x ? Math.round((Math.abs(Number(m.libre)) - conX) * 100) / 100 : 0;
+  return (
+    <div className={`flex flex-col gap-2 rounded-lg ${encima ? 'outline-dashed outline-2 outline-offset-4 outline-white' : ''}`}
+      onDragOver={(e) => { if ([...e.dataTransfer.types].includes('application/x-alkim-mov')) { e.preventDefault(); e.dataTransfer.dropEffect = 'link'; setEncima(true); } }}
+      onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) setEncima(false); }}
+      onDrop={soltar}>
+      <p className="select-text text-xs font-bold">{t('compensar_titulo3', 'Movimientos con los que se compensa (signo contrario, del importe a asignar)')}: <span className="font-mono">{formatImporte(buscado)}</span></p>
+      <p className="select-text rounded-md border border-dashed border-border p-2 text-xs">{t('compensar_arrastra', 'O arrastra aquí un movimiento de la lista (aunque su importe sea otro).')}</p>
+      {soltado?.error && <p role="alert" className="select-text text-sm font-bold">⚠ {soltado.error}</p>}
+      {x && (
+        <div className="flex flex-col gap-1 rounded-md border-2 border-white p-2 text-sm">
+          <div className="flex items-center justify-between gap-2">
+            <span className="select-text">{formatFechaCorta(x.fecha)} · {x.cuenta_alias} · <span className="font-mono">{formatImporte(x.importe)}</span> · {x.concepto_bancario}</span>
+            <Button size="xs" variant="primary" onClick={() => conciliar({ concepto, compensa_movimiento_id: x.id, importe: cuantoX, notas, origen: 'MANUAL' })}>
+              {t('compensar_con', 'Seleccionar')}
+            </Button>
+          </div>
+          <span className="select-text text-xs">
+            {t('compensar_se_compensan', 'Se compensan {n}.').replace('{n}', formatImporte(conX))}
+            {quedaOtro > 0.004 && ` ${t('compensar_queda_otro', 'Al otro le quedarán {n} por conciliar (p. ej. una comisión: concílialo después como gasto).').replace('{n}', formatImporte(quedaOtro))}`}
+            {quedaEste > 0.004 && ` ${t('compensar_queda_este', 'A este le quedarán {n} por conciliar.').replace('{n}', formatImporte(quedaEste))}`}
+          </span>
+        </div>
+      )}
+      {!lista.length && <p className="select-text text-sm">{t('compensar_ninguno3', 'No hay ningún movimiento sin conciliar de signo contrario con ese importe (60 días antes o después).')}</p>}
+      {(lista.length > 0 || x) && (
+        <label className="flex min-w-0 flex-col gap-1">
+          <span className="select-text text-xs font-bold">{t('notas', 'Notas')}</span>
+          <input className="input-base" value={notas} onChange={(e) => setNotas(e.target.value)} maxLength={255} />
+        </label>
+      )}
+      <ul className="flex flex-col gap-1">
+        {lista.map((x) => (
+          <li key={x.id} className="flex items-center justify-between gap-2 rounded-md border border-border p-2 text-sm">
+            <span className="select-text">
+              {formatFechaCorta(x.fecha)} · {x.cuenta_alias} · <span className="font-mono">{formatImporte(x.importe)}</span> · {x.concepto_bancario}
+            </span>
+            <Button size="xs" variant="primary"
+              onClick={() => conciliar({ concepto, compensa_movimiento_id: x.id, importe: cuanto, notas, origen: 'MANUAL' })}>
+              {t('compensar_con', 'Seleccionar')}
+            </Button>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
 /** Botones Sí / No; `valor` null = sin contestar. */
 function SiNo({ t, titulo, valor, onChange }) {
   return (
@@ -818,7 +1425,7 @@ function SiNo({ t, titulo, valor, onChange }) {
   );
 }
 
-function AManoIngreso({ m, t, conciliar, conceptos, idioma }) {
+function AManoIngreso({ m, t, conciliar, conceptos, idioma, alNuevoConcepto }) {
   const [contratos, setContratos] = useState([]);
   const [sel, setSel] = useState({ concepto: 'RENTA', contrato_id: '', periodo: '', importe: '', notas: '', suma: null });
   useEffect(() => {
@@ -835,14 +1442,21 @@ function AManoIngreso({ m, t, conciliar, conceptos, idioma }) {
   const k = conceptos.find((x) => x.codigo === sel.concepto);
   const destino = k?.destino || 'MENSUALIDAD';
   const conContrato = destino === 'MENSUALIDAD' || destino === 'CONTRATO';
+  // «Ingreso del año» y «Casilla IRPF» (24/12/2026, petición del usuario), como en los gastos sueltos.
+  const [efectoIng, setEfectoIng] = useState({ efecto: 'BENEFICIO', casilla: '' });
+  useEffect(() => { setEfectoIng({ efecto: 'BENEFICIO', casilla: '' }); }, [sel.concepto, m.id]);
+  const conEfectoIng = !conContrato && conEfectoIngreso(sel.concepto, destino);
   const contrato = contratos.find((c) => String(c.id) === String(sel.contrato_id));
   // Reserva no confirmada (20/12/2026, petición del usuario): sin contrato; se dice si suma en los ingresos de alquiler.
   const esReserva = sel.concepto === RESERVA_PERDIDA;
   // Al cambiar de contrato, su mes que mejor encaja (15/12/2026). Fianza cobrada: su importe (16/12/2026).
+  // Lo que falta de la fianza (25/12/2026, petición del usuario: la reserva de 50 € se aplica a la fianza): se propone
+  // solo el resto, no la fianza entera.
+  const fianzaPendiente = (c) => (c?.fianza_importe > 0 ? Math.max(0, Math.round((Number(c.fianza_importe) - Number(c.fianza_cobrada || 0)) * 100) / 100) : null);
+  const contratosElegibles = sel.concepto === 'FIANZA_COBRADA' ? contratos.filter((c) => fianzaPendiente(c) > 0) : contratos;
   const ponerImporteFianza = (c, concepto) => {
-    if (concepto === 'FIANZA_COBRADA' && c?.fianza_importe > 0) {
-      return String(Math.min(Number(m.libre), Number(c.fianza_importe))).replace('.', ',');
-    }
+    const falta = fianzaPendiente(c);
+    if (concepto === 'FIANZA_COBRADA' && falta > 0) return String(Math.min(Number(m.libre), falta)).replace('.', ',');
     return null;
   };
   const cambiar = (e) => {
@@ -852,24 +1466,37 @@ function AManoIngreso({ m, t, conciliar, conceptos, idioma }) {
       setSel((s) => ({ ...s, contrato_id: value, periodo: c?.mejor_periodo || '', importe: ponerImporteFianza(c, s.concepto) ?? s.importe }));
     } else setSel((s) => ({ ...s, [name]: value }));
   };
-  const cambiarConcepto = (codigo) => setSel((s) => ({ ...s, concepto: codigo, importe: ponerImporteFianza(contrato, codigo) ?? String(m.libre).replace('.', ',') }));
+  // «Fianza cobrada» (26/12/2026, petición del usuario): solo los contratos con fianza por cobrar, para no apuntarla al
+  // contrato equivocado (pasó con los 50 € de la reserva de LN-H2-2026-01, puestos en el contrato anterior). Si el
+  // contrato elegido ya la tiene entera, se pasa al primero (el que mejor encaja) que tenga algo pendiente.
+  const cambiarConcepto = (codigo) => setSel((s) => {
+    let c = contratos.find((x) => String(x.id) === String(s.contrato_id));
+    let contratoId = s.contrato_id;
+    if (codigo === 'FIANZA_COBRADA' && !(fianzaPendiente(c) > 0)) {
+      c = contratos.find((x) => fianzaPendiente(x) > 0);
+      contratoId = c ? String(c.id) : '';
+    }
+    return { ...s, concepto: codigo, contrato_id: contratoId, importe: ponerImporteFianza(c, codigo) ?? String(m.libre).replace('.', ',') };
+  });
   const enviar = () => conciliar({
     concepto: sel.concepto, contrato_id: conContrato ? Number(sel.contrato_id) || null : null,
     periodo: destino === 'MENSUALIDAD' ? sel.periodo || null : null,
     importe: aNumero(sel.importe), notas: sel.notas, origen: 'MANUAL',
     ...(esReserva ? { suma_ingresos: sel.suma } : {}),
+    ...(conEfectoIng ? { efecto_beneficio: efectoIng.efecto, casilla_irpf: efectoIng.casilla || null } : {}),
   });
   const falta = Math.abs(Number(m.libre)) <= 0.004 || (esReserva && sel.suma === null) || (conContrato && !sel.contrato_id) || (destino === 'MENSUALIDAD' && !sel.periodo);
   return (
     <fieldset className="flex min-w-0 flex-col gap-2 rounded-lg border border-border p-2">
       <legend className="select-text px-1 text-sm font-black">{t('a_mano', 'Elegir a mano')}</legend>
-      <SelectConcepto t={t} conceptos={conceptos} idioma={idioma} sentido="INGRESO" value={sel.concepto} onChange={cambiarConcepto} />
+      <SelectConcepto t={t} conceptos={conceptos} idioma={idioma} sentido="INGRESO" value={sel.concepto} onChange={cambiarConcepto} alNuevo={alNuevoConcepto} />
+      {COMPENSACION.includes(sel.concepto) && <Compensar m={m} t={t} concepto={sel.concepto} conciliar={conciliar} importe={sel.importe} />}
       {conContrato && (
         <label className="flex min-w-0 flex-col gap-1">
           <span className="select-text text-xs font-bold">{t('contrato', 'Contrato')}</span>
           <select className="input-base w-auto max-w-full" name="contrato_id" value={sel.contrato_id} onChange={cambiar}>
             <option value="">—</option>
-            {contratos.map((c) => <option key={c.id} value={c.id}>{c.puntos >= 30 ? '★ ' : ''}{c.codigo}{c.inquilinos.length ? ` · ${c.inquilinos.join(', ')}` : ''}{c.motivos?.length && c.puntos >= 30 ? ` — ${c.motivos.join(', ')}` : ''}</option>)}
+            {contratosElegibles.map((c) => <option key={c.id} value={c.id}>{c.puntos >= 30 ? '★ ' : ''}{c.codigo}{c.inquilinos.length ? ` · ${c.inquilinos.join(', ')}` : ''}{c.motivos?.length && c.puntos >= 30 ? ` — ${c.motivos.join(', ')}` : ''}</option>)}
           </select>
         </label>
       )}
@@ -892,10 +1519,18 @@ function AManoIngreso({ m, t, conciliar, conceptos, idioma }) {
           <input className="input-base w-[11ch] text-right font-mono" name="importe" value={sel.importe} onChange={cambiar} inputMode="decimal" />
         </label>
       </div>
+      {sel.concepto === 'FIANZA_COBRADA' && contrato?.fianza_importe > 0 && (
+        <p className="select-text text-xs font-bold">
+          {fianzaPendiente(contrato) > 0
+            ? t('fianza_pendiente', 'Pendiente de fianza: {p} de {t}.').replace('{p}', formatImporte(fianzaPendiente(contrato))).replace('{t}', formatImporte(contrato.fianza_importe))
+            : `⚠ ${t('fianza_completa', 'La fianza de este contrato ({t}) ya está cobrada entera.').replace('{t}', formatImporte(contrato.fianza_importe))}`}
+        </p>
+      )}
       <label className="flex min-w-0 flex-col gap-1">
         <span className="select-text text-xs font-bold">{t('notas', 'Notas')}</span>
         <input className="input-base" name="notas" value={sel.notas} onChange={cambiar} maxLength={255} />
       </label>
+      {conEfectoIng && <EfectoGasto t={t} ingreso valor={efectoIng} onChange={setEfectoIng} />}
       {esReserva && (
         <div className="flex flex-col gap-1">
           <SiNo t={t} titulo={t('suma_ingresos', 'Sumar a ingresos de alquiler')} valor={sel.suma} onChange={(v) => setSel((x) => ({ ...x, suma: v }))} />
@@ -911,7 +1546,7 @@ function AManoIngreso({ m, t, conciliar, conceptos, idioma }) {
   );
 }
 
-function AManoGasto({ m, t, conciliar, conceptos, idioma }) {
+function AManoGasto({ m, t, conciliar, conceptos, idioma, alNuevoConcepto }) {
   const [concepto, setConcepto] = useState('FACTURA');
   const [q, setQ] = useState('');
   const [facturas, setFacturas] = useState([]);
@@ -927,12 +1562,15 @@ function AManoGasto({ m, t, conciliar, conceptos, idioma }) {
   const libre = Math.abs(Number(m.libre));
   const autoDe = (f) => Math.min(libre, Number(f.pendiente));
   const k = conceptos.find((x) => x.codigo === concepto);
+  // «Gasto del año» y «Casilla IRPF» (23/12/2026): al cambiar de concepto, lo que trae ese concepto por defecto.
+  const [efecto, setEfecto] = useState(() => efectoDelConcepto(k));
+  useEffect(() => { setEfecto(efectoDelConcepto(k)); }, [concepto, k?.efecto_beneficio, k?.casilla_irpf]); // eslint-disable-line react-hooks/exhaustive-deps
   const destino = k?.destino || 'FACTURA';
   const conContrato = destino === 'MENSUALIDAD' || destino === 'CONTRATO';
   useEffect(() => {
     if (q.trim().length < 2 || destino !== 'FACTURA') { setFacturas([]); return undefined; }
     const reloj = setTimeout(() => {
-      pedir(`/conciliaciones/facturas?q=${encodeURIComponent(q.trim())}`).then((r) => setFacturas(r.facturas || [])).catch(() => setFacturas([]));
+      pedir(`/conciliaciones/facturas?q=${encodeURIComponent(q.trim())}&mov=${m.id}`).then((r) => setFacturas(r.facturas || [])).catch(() => setFacturas([]));
     }, 300);
     return () => clearTimeout(reloj);
   }, [q, destino]);
@@ -945,7 +1583,8 @@ function AManoGasto({ m, t, conciliar, conceptos, idioma }) {
   return (
     <fieldset className="flex min-w-0 flex-col gap-2 rounded-lg border border-border p-2">
       <legend className="select-text px-1 text-sm font-black">{t('a_mano', 'Elegir a mano')}</legend>
-      <SelectConcepto t={t} conceptos={conceptos} idioma={idioma} sentido="GASTO" value={concepto} onChange={setConcepto} />
+      <SelectConcepto t={t} conceptos={conceptos} idioma={idioma} sentido="GASTO" value={concepto} onChange={setConcepto} alNuevo={alNuevoConcepto} />
+      {COMPENSACION.includes(concepto) && <Compensar m={m} t={t} concepto={concepto} conciliar={conciliar} importe={importe} />}
       <div className="flex flex-wrap items-end gap-2">
         {destino === 'FACTURA' && (
           <label className="flex min-w-0 flex-col gap-1">
@@ -982,16 +1621,23 @@ function AManoGasto({ m, t, conciliar, conceptos, idioma }) {
         </label>
       </div>
       <p className="select-text text-xs">{t('queda_pago', 'Queda del pago por asignar')}: <span className="font-mono">{formatImporte(libre)}</span></p>
-      {destino === 'FACTURA' ? (
+      {COMPENSACION.includes(concepto) ? null : destino === 'FACTURA' ? (
         <ul className="flex flex-col gap-1">
           {facturas.map((f) => (
             <li key={f.id} className="flex items-center justify-between gap-2 rounded-md border border-border p-2 text-sm">
               <span className="select-text">
+                {/* Conciliada (con algún pago) (23/12/2026, petición del usuario): estrella azul del tema delante. */}
+                {/* Encaje alto con este pago (23/12/2026, petición del usuario): solo el punto verde, el mismo de las propuestas. */}
+                {f.alta && <span className="mr-1.5 inline-block h-3 w-3 rounded-full bg-success-border align-[-1px]" aria-label={t('encaje_alto', 'Encaje alto')} title={t('encaje_alto', 'Encaje alto')} />}
+                {Number(f.pagado) > 0.004 && (
+                  <Star size={14} strokeWidth={2} fill="var(--color-primary)" className="mr-1 inline align-[-2px]" aria-label={t('estado_SI', 'Conciliado')} />
+                )}
                 {f.emisor_nombre}{f.numero_factura ? ` · ${f.numero_factura}` : ''} · {formatFechaCorta(f.fecha)} · {' '}
                 {t('pagado', 'pagado {c} de {t}').replace('{c}', formatImporte(f.pagado)).replace('{t}', formatImporte(f.total))}
                 {' · '}{t('pendiente_factura', 'Pendiente')} <span className="font-mono">{formatImporte(f.pendiente)}</span>
               </span>
-              <Button size="xs" variant="primary" disabled={libre <= 0.004}
+              <Button size="xs" variant="primary" disabled={libre <= 0.004 || Number(f.pendiente) <= 0.004}
+                title={Number(f.pendiente) <= 0.004 ? t('factura_pagada', 'Ya está pagada entera') : undefined}
                 onClick={() => conciliar({ concepto: 'FACTURA', factura_id: f.id, importe: -Math.abs(tocado ? aNumero(importe) : autoDe(f)), origen: 'MANUAL' })}>
                 {t('conciliar_importe', 'Conciliar {i}').replace('{i}', formatImporte(tocado ? Math.abs(aNumero(importe)) : autoDe(f)))}
               </Button>
@@ -1004,9 +1650,13 @@ function AManoGasto({ m, t, conciliar, conceptos, idioma }) {
             <span className="select-text text-xs font-bold">{t('notas', 'Notas')}</span>
             <input className="input-base" value={notas} onChange={(e) => setNotas(e.target.value)} maxLength={255} />
           </label>
+          {conEfecto(concepto, destino) && <EfectoGasto t={t} valor={efecto} onChange={setEfecto} />}
           <div>
             <Button size="sm" variant="primary" disabled={libre <= 0.004 || aAsignar <= 0.004 || (conContrato && !contratoId) || (destino === 'MENSUALIDAD' && !periodo)}
-              onClick={() => conciliar({ concepto, contrato_id: conContrato ? Number(contratoId) : null, periodo: destino === 'MENSUALIDAD' ? periodo : null, importe: -aAsignar, notas, origen: 'MANUAL' })}>
+              onClick={() => conciliar({
+                concepto, contrato_id: conContrato ? Number(contratoId) : null, periodo: destino === 'MENSUALIDAD' ? periodo : null, importe: -aAsignar, notas, origen: 'MANUAL',
+                ...(conEfecto(concepto, destino) ? { efecto_beneficio: efecto.efecto, casilla_irpf: efecto.casilla || null } : {}),
+              })}>
               {t('conciliar_importe', 'Conciliar {i}').replace('{i}', formatImporte(aAsignar))}
             </Button>
           </div>
@@ -1022,13 +1672,16 @@ function AManoGasto({ m, t, conciliar, conceptos, idioma }) {
  * destino: de ellos dependen la mensualidad y la fianza de los contratos.
  */
 const IDIOMAS = [['es', 'Español'], ['en', 'English'], ['ca', 'Català'], ['fr', 'Français']];
-function ConceptosModal({ t, idioma, conceptos, onClose, alCambiar }) {
-  const [editando, setEditando] = useState(null);   // { id?, nombre_es…, sentido, destino }
+function ConceptosModal({ t, idioma, conceptos, onClose, alCambiar, nuevoSentido = null }) {
+  const [editando, setEditando] = useState(() => (nuevoSentido
+    ? { sentido: nuevoSentido, destino: 'NADA', efecto_beneficio: 'BENEFICIO', casilla_irpf: '', sistema: 0, activo: 1, nombre_es: '', nombre_en: '', nombre_ca: '', nombre_fr: '' } : null));   // { id?, nombre_es…, sentido, destino }
   const [error, setError] = useState('');
   const guardar = async () => {
     setError('');
     try {
-      const cuerpo = { ...editando };
+      const { programa, efecto_editable: editable, bc, ...cuerpo } = editando;   // eslint-disable-line no-unused-vars
+      cuerpo.sistema = Boolean(cuerpo.sistema); cuerpo.activo = Boolean(cuerpo.activo);
+      if (cuerpo.sentido !== 'GASTO' || (editando.id && !editable && editando.sistema)) { delete cuerpo.efecto_beneficio; delete cuerpo.casilla_irpf; }
       if (editando.id) await pedir(`/conciliaciones/conceptos/${editando.id}`, { method: 'PATCH', body: JSON.stringify(cuerpo) });
       else await pedir('/conciliaciones/conceptos', { method: 'POST', body: JSON.stringify(cuerpo) });
       setEditando(null);
@@ -1040,8 +1693,8 @@ function ConceptosModal({ t, idioma, conceptos, onClose, alCambiar }) {
     try { await pedir(`/conciliaciones/conceptos/${k.id}`, { method: 'PATCH', body: JSON.stringify({ activo: !k.activo }) }); await alCambiar(); }
     catch (e) { setError(e.message); }
   };
-  const destinos = { MENSUALIDAD: t('destino_mensualidad', 'Contrato y mes'), CONTRATO: t('destino_contrato', 'Contrato'), FACTURA: t('destino_factura', 'Factura'), NADA: t('destino_nada', 'Solo notas') };
-  const grupo = (sentido) => conceptos.filter((k) => k.sentido === sentido);
+  const destinos = { MENSUALIDAD: t('destino_mensualidad', 'Contrato y mes'), CONTRATO: t('destino_contrato', 'Contrato'), FACTURA: t('destino_factura', 'Factura'), NADA: t('destino_nada', 'Nada') };
+  const grupo = (sentido) => alfabetico(conceptos.filter((k) => k.sentido === sentido), idioma);
   return (
     <Modal isOpen onClose={onClose} title={t('conceptos_titulo', 'Conceptos de conciliación')} size="lg">
       <div className="flex flex-col gap-3 text-on-surface1">
@@ -1055,6 +1708,7 @@ function ConceptosModal({ t, idioma, conceptos, onClose, alCambiar }) {
                 <tr>
                   <th className="p-1">{t('concepto', 'Qué es')}</th>
                   <th className="p-1">{t('se_enlaza', 'Se enlaza con')}</th>
+                  <th className="p-1" title={t('col_bc_ayuda', 'Beneficio del año (SÍ/NO) / casilla de la renta (o «-»). «NO/-»: solo nota')}>{t('col_bc', 'B/Casilla')}</th>
                   <th className="p-1">{t('activo', 'Activo')}</th>
                   <th className="p-1" />
                 </tr>
@@ -1062,12 +1716,17 @@ function ConceptosModal({ t, idioma, conceptos, onClose, alCambiar }) {
               <tbody>
                 {grupo(sentido).map((k) => (
                   <tr key={k.id} className="border-b border-border">
-                    <td className="select-text p-1">{nombreConcepto(k, idioma)}{k.sistema ? '' : ` · ${t('propio', 'propio')}`}</td>
+                    <td className="select-text p-1">
+                      {/* «(Sy)» en los del sistema (22/12/2026, petición del usuario); los creados a mano, sin marca. */}
+                      {nombreConcepto(k, idioma)}
+                      {k.sistema ? <span title={t('del_sistema', 'Del sistema')}> ({t('sistema_corto', 'Sy')})<span className="sr-only"> {t('del_sistema', 'Del sistema')}</span></span> : null}
+                    </td>
                     <td className="select-text p-1">{destinos[k.destino]}</td>
+                    <td className="select-text whitespace-nowrap p-1 font-bold">{k.bc === 'SÍ/*' ? t('bc_segun_factura', 'Según la factura') : k.bc}</td>
                     <td className="p-1"><input type="checkbox" checked={Boolean(k.activo)} onChange={() => activar(k)} aria-label={`${t('activo', 'Activo')}: ${nombreConcepto(k, idioma)}`} /></td>
                     <td className="p-1">
                       <Button size="xs" variant="secondary" isIconOnly aria-label={t('editar', 'Editar')} title={t('editar', 'Editar')}
-                        onClick={() => setEditando({ id: k.id, sistema: k.sistema, sentido: k.sentido, destino: k.destino, nombre_es: k.nombre_es, nombre_en: k.nombre_en, nombre_ca: k.nombre_ca, nombre_fr: k.nombre_fr })}>
+                        onClick={() => setEditando({ id: k.id, sistema: k.sistema, programa: k.programa, efecto_editable: k.efecto_editable, bc: k.bc, activo: k.activo, sentido: k.sentido, destino: k.destino, efecto_beneficio: k.efecto_beneficio || 'BENEFICIO', casilla_irpf: k.casilla_irpf || '', nombre_es: k.nombre_es, nombre_en: k.nombre_en, nombre_ca: k.nombre_ca, nombre_fr: k.nombre_fr })}>
                         <Pencil size={12} />
                       </Button>
                     </td>
@@ -1078,7 +1737,7 @@ function ConceptosModal({ t, idioma, conceptos, onClose, alCambiar }) {
           </div>
         ))}
         {!editando && (
-          <div><Button variant="primary" size="sm" onClick={() => setEditando({ sentido: 'INGRESO', destino: 'NADA', nombre_es: '', nombre_en: '', nombre_ca: '', nombre_fr: '' })}>{t('nuevo_concepto', 'Nuevo concepto')}</Button></div>
+          <div><Button variant="primary" size="sm" onClick={() => setEditando({ sentido: 'GASTO', destino: 'NADA', efecto_beneficio: 'BENEFICIO', casilla_irpf: '', sistema: 0, activo: 1, nombre_es: '', nombre_en: '', nombre_ca: '', nombre_fr: '' })}>{t('nuevo_concepto', 'Nuevo concepto')}</Button></div>
         )}
         {editando && (
           <fieldset className="flex min-w-0 flex-col gap-2 rounded-lg border border-border p-2">
@@ -1091,23 +1750,51 @@ function ConceptosModal({ t, idioma, conceptos, onClose, alCambiar }) {
                 </label>
               ))}
             </div>
-            {!editando.sistema && (
-              <div className="flex flex-wrap gap-2">
-                <label className="flex min-w-0 flex-col gap-1">
-                  <span className="select-text text-xs font-bold">{t('tipo', 'Tipo')}</span>
+            {/* Todo lo del concepto en el editor (23/12/2026, petición del usuario): marca «Sy», activo, tipo, enlace,
+                beneficio y casilla IRPF. Lo que no se puede cambiar sale escrito, con el motivo. */}
+            <div className="flex flex-wrap items-end gap-x-6 gap-y-2">
+              <label className="flex items-center gap-2 text-sm font-bold" title={editando.programa ? t('sy_programa', 'Lo usa el programa: siempre es del sistema') : undefined}>
+                <input type="checkbox" className="h-4 w-4" checked={Boolean(editando.sistema)} disabled={Boolean(editando.programa)}
+                  onChange={(e) => setEditando((x) => ({ ...x, sistema: e.target.checked ? 1 : 0 }))} />
+                <span className="select-text">{t('marca_sistema', 'Del sistema (Sy): no se puede borrar ni cambiar de tipo')}</span>
+              </label>
+              <label className="flex items-center gap-2 text-sm font-bold">
+                <input type="checkbox" className="h-4 w-4" checked={Boolean(editando.activo)} onChange={(e) => setEditando((x) => ({ ...x, activo: e.target.checked ? 1 : 0 }))} />
+                <span className="select-text">{t('activo', 'Activo')}</span>
+              </label>
+            </div>
+            {editando.programa && <p className="select-text text-xs font-bold">{t('sy_programa', 'Lo usa el programa: siempre es del sistema')}</p>}
+            <div className="flex flex-wrap items-start gap-x-6 gap-y-2">
+              <label className="flex min-w-0 flex-col gap-1">
+                <span className="select-text text-xs font-bold">{t('tipo', 'Tipo')}</span>
+                {editando.sistema ? <span className="select-text py-1 font-bold">{editando.sentido === 'INGRESO' ? t('tipo_ingreso', 'Ingreso') : t('tipo_gasto', 'Gasto')}</span> : (
                   <select className="input-base w-auto max-w-full" value={editando.sentido} onChange={(e) => setEditando((x) => ({ ...x, sentido: e.target.value }))}>
                     <option value="INGRESO">{t('tipo_ingreso', 'Ingreso')}</option>
                     <option value="GASTO">{t('tipo_gasto', 'Gasto')}</option>
                   </select>
-                </label>
-                <label className="flex min-w-0 flex-col gap-1">
-                  <span className="select-text text-xs font-bold">{t('se_enlaza', 'Se enlaza con')}</span>
+                )}
+              </label>
+              <label className="flex min-w-0 flex-col gap-1">
+                <span className="select-text text-xs font-bold">{t('se_enlaza', 'Se enlaza con')}</span>
+                {editando.sistema ? <span className="select-text py-1 font-bold">{destinos[editando.destino]}</span> : (
                   <select className="input-base w-auto max-w-full" value={editando.destino} onChange={(e) => setEditando((x) => ({ ...x, destino: e.target.value }))}>
                     {['NADA', 'CONTRATO', 'MENSUALIDAD'].map((d) => <option key={d} value={d}>{destinos[d]}</option>)}
                   </select>
-                </label>
+                )}
+              </label>
+              <div className="flex min-w-0 flex-col gap-1">
+                <span className="select-text text-xs font-bold">{t('col_bc', 'B/Casilla')}</span>
+                {editando.sentido === 'GASTO' && (!editando.id || editando.efecto_editable || !editando.sistema) ? (
+                  <EfectoGasto t={t} valor={{ efecto: editando.efecto_beneficio || 'BENEFICIO', casilla: editando.casilla_irpf || '' }}
+                    onChange={(v) => setEditando((x) => ({ ...x, efecto_beneficio: v.efecto, casilla_irpf: v.casilla }))} />
+                ) : (
+                  <span className="select-text py-1 font-bold">
+                    {editando.bc === 'SÍ/*' ? t('bc_segun_factura', 'Según la factura') : (editando.bc || 'SÍ/-')}
+                    {' · '}{t('bc_lo_calcula', 'lo calcula el programa')}
+                  </span>
+                )}
               </div>
-            )}
+            </div>
             <div className="flex gap-2">
               <Button size="sm" variant="primary" onClick={guardar}>{t('guardar', 'Guardar')}</Button>
               <Button size="sm" variant="secondary" onClick={() => setEditando(null)}>{t('cancelar', 'Cancelar')}</Button>

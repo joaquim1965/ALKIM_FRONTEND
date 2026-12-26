@@ -156,13 +156,15 @@ export const Recuadro = ({ children, className = '', as: Etiqueta = 'div', ...re
 // tabla del tema»). La celda NO lleva color: lo pone la fila.
 
 /** Contenedor + cabecera. `columnas`: [{ texto, derecha }]. La de acciones, la primera. */
-export const TablaTema = ({ columnas, children, className = '' }) => (
+// `ajustada` (21/12/2026): la tabla con el ancho justo de sus columnas, pegada a la izquierda (no a todo el ancho).
+// `compacta` (21/12/2026): cabecera con menos relleno lateral (px-2), para tablas cuyas celdas usan px-2.
+export const TablaTema = ({ columnas, children, className = '', ajustada = false, compacta = false }) => (
   <div className={`custom-scrollbar overflow-x-auto rounded-2xl border border-border ${className}`}>
-    <table className="w-full border-collapse text-left text-sm">
+    <table className={`${ajustada ? 'w-auto' : 'w-full'} border-collapse text-left text-sm`}>
       <thead>
         <tr className="border-b border-border bg-table-header text-on-table-header">
           {columnas.map((c, i) => (
-            <th key={i} className={`whitespace-nowrap px-4 py-3 ${MICRO} ${c.derecha ? 'text-right' : ''}`}>{c.texto}</th>
+            <th key={i} className={`whitespace-nowrap ${compacta ? 'px-2' : 'px-4'} py-3 ${MICRO} ${c.derecha ? 'text-right' : ''}`}>{c.texto}</th>
           ))}
         </tr>
       </thead>

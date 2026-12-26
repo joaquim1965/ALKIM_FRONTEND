@@ -222,8 +222,9 @@
   --color-primary-border: #1e40af;
   /* Botón Secundario */
   --color-secondary: #94a3b8;
-  /* Texto Secundario */
-  --color-on-secondary: #ffffff;
+  /* Texto Secundario. Negro (24/12/2026, petición del usuario): sobre el gris claro del botón se lee mejor que el
+     blanco. El texto del hover se queda en blanco porque el fondo del hover de este tema es oscuro (#334155). */
+  --color-on-secondary: #000000;
   /* Secondary Hover */
   --color-secondary-hover: #334155;
   /* Texto Secondary Hover */

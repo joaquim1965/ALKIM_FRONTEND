@@ -15,7 +15,7 @@ export const CASILLAS_IRPF = [
   ['0115', 'Tributos, recargos y tasas'],
   ['0116', 'Saldos de dudoso cobro'],
   ['0148', 'Otros gastos fiscalmente deducibles'],
-  ['NO', 'Ninguna: no va al IRPF'],
+  ['NO', 'Gasto no deducible: no va a la renta'],
 ];
 
 /** «0114 · Primas de contratos de seguro» (o el texto de «Ninguna»). `t`: traducción del contexto Documentos. */

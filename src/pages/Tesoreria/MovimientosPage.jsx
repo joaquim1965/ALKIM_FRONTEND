@@ -4,8 +4,10 @@ import { Download, Eye, FilterX, RefreshCw, X } from 'lucide-react';
 import { Button, Card, Spinner } from '../../components/UI';
 import bancosService from '../../services/bancosService';
 import useEmpresaActiva, { esDeLaEmpresa } from '../../hooks/useEmpresaActiva';
+import { useStore } from '../../hooks/useStore';
 import { useTmTr } from '../../contexts/TmTrContext';
 import CampoFecha from '../../components/UI/CampoFecha';
+import { anchoLista, ANCHO_FECHA } from '../../utils/anchoLista';
 
 // Millares con punto, siempre: `useGrouping: 'always'` (ver utils/format.js).
 const money = (value, currency = 'EUR') => new Intl.NumberFormat('es-ES', {
@@ -22,9 +24,20 @@ const csv = (value) => `"${String(value ?? '').replaceAll('"', '""')}"`;
 // (26/08/2026).
 const bancoBarraCuenta = (movimiento, t) => {
   const banco = movimiento.banco_abreviatura || movimiento.banco_nombre || t('bank_unknown');
-  const cuenta = movimiento.cuenta_alias || '';
+  // Código corto del piso de la cuenta (ING/SO), 24/12/2026, petición del usuario; sin piso, el alias.
+  const cuenta = movimiento.cuenta_codigo || movimiento.cuenta_alias || '';
   return cuenta ? `${banco}/${cuenta}` : banco;
 };
+
+// Periodo por defecto (23/12/2026, petición del usuario): del 1 de enero del año actual a hoy, en hora local.
+function hoyIso() {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+function periodoPorDefecto() {
+  const hoy = hoyIso();
+  return { desde: `${hoy.slice(0, 4)}-01-01`, hasta: hoy };
+}
 
 export default function MovimientosPage() {
   const { t } = useTmTr('Movimientos');
@@ -36,14 +49,20 @@ export default function MovimientosPage() {
   const [parametros] = useSearchParams();
   const [filters, setFilters] = useState({
     cuenta: parametros.get('cuenta') || '',
-    desde: parametros.get('desde') || '',
-    hasta: parametros.get('hasta') || '',
+    desde: parametros.get('desde') || periodoPorDefecto().desde,
+    hasta: parametros.get('hasta') || periodoPorDefecto().hasta,
     estado: '',
     buscar: '',
   });
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [selected, setSelected] = useState(null);
+  // Asistente (24/12/2026): el movimiento abierto en detalle es «este» para la IA.
+  const setFilaAsistente = useStore((x) => x.setFilaAsistente);
+  useEffect(() => {
+    setFilaAsistente(selected ? { tipo: 'movimiento', id: selected.id, texto: `Movimiento ${String(selected.fecha || '').slice(0, 10)} · ${selected.importe} € · ${selected.cuenta_alias || ''} · ${String(selected.concepto_bancario || '').slice(0, 90)}` } : null);
+  }, [selected, setFilaAsistente]);
+  useEffect(() => () => setFilaAsistente(null), [setFilaAsistente]);
   const empresaActiva = useEmpresaActiva();
 
   const load = async () => {
@@ -51,7 +70,9 @@ export default function MovimientosPage() {
     setError('');
     try {
       const [dashboard, result] = await Promise.all([
-        bancosService.getDashboard(), bancosService.getMovements(filters),
+        // Todos los movimientos, sin fechas (24/12/2026): las fechas, la cuenta y el estado se filtran aquí, al momento,
+        // y así «Desde» en blanco puede tomar la fecha del primer movimiento de verdad.
+        bancosService.getDashboard(), bancosService.getMovements({}),
       ]);
       setAccounts(dashboard.accounts || []);
       setMovements(result.movements || []);
@@ -141,10 +162,22 @@ export default function MovimientosPage() {
     });
   }, [movements, empresaActiva, filters]);
 
-  const hayFiltros = Object.values(filters).some((valor) => String(valor) !== '');
+  // «Quitar filtros» vuelve al periodo por defecto (1/1 del año → hoy), no a «sin fechas».
+  const porDefecto = { cuenta: '', ...periodoPorDefecto(), estado: '', buscar: '' };
+  const hayFiltros = Object.keys(porDefecto).some((k) => String(filters[k] ?? '') !== String(porDefecto[k]));
 
   const total = useMemo(() => visibles.reduce((sum, item) => sum + Number(item.importe || 0), 0), [visibles]);
   const update = (event) => setFilters((current) => ({ ...current, [event.target.name]: event.target.value }));
+
+  // «Desde» en blanco (24/12/2026, petición del usuario): se pone la fecha del primer movimiento (de la cuenta elegida,
+  // o de todas), para que se vea desde cuándo hay datos.
+  useEffect(() => {
+    if (filters.desde || !movements.length) return;
+    const fechas = movements
+      .filter((m) => esDeLaEmpresa(m, empresaActiva) && (!filters.cuenta || String(m.cuenta_id) === String(filters.cuenta)))
+      .map((m) => String(m.fecha || '').slice(0, 10)).filter(Boolean).sort();
+    if (fechas.length) setFilters((f) => (f.desde ? f : { ...f, desde: fechas[0] }));
+  }, [filters.desde, filters.cuenta, movements, empresaActiva]);
 
   const downloadCsv = () => {
     const headers = ['Fecha', 'Cuenta', 'Banco', 'Concepto', 'Referencia', 'Importe', 'Saldo posterior', 'Estado', 'Importación'];
@@ -184,8 +217,9 @@ export default function MovimientosPage() {
           )}
         </div>
         {/* items-end (13/12/2026): las fechas llevan su etiqueta encima y el resto de filtros se alinea por abajo. */}
-        <div className="grid items-end gap-3 md:grid-cols-2 xl:grid-cols-5">
-          <select className="input-base" name="cuenta" value={filters.cuenta} onChange={update} aria-label={t('filter_account')}>
+        {/* 23/12/2026: cada filtro al ancho de su contenido (listas = su texto más largo), todos en una fila. */}
+        <div className="flex flex-wrap items-end gap-3">
+          <select className="input-base" style={anchoLista(porBanco.flatMap(([, cs]) => cs.map((c) => c.alias)))} name="cuenta" value={filters.cuenta} onChange={update} aria-label={t('filter_account')}>
             {porBanco.map(([banco, cuentas]) => (
               <optgroup key={banco} label={banco}>
                 {cuentas.map((account) => (
@@ -197,16 +231,16 @@ export default function MovimientosPage() {
           {/* «Desde» y «Hasta» visibles encima de cada fecha (13/12/2026, petición del usuario). */}
           <label className="flex flex-col gap-1">
             <span className="select-text text-xs font-bold text-on-surface1">{t('filter_from')}</span>
-            <CampoFecha className="input-base" name="desde" value={filters.desde} onChange={update} />
+            <CampoFecha className="input-base px-2 font-mono" style={ANCHO_FECHA} name="desde" value={filters.desde} onChange={update} />
           </label>
           <label className="flex flex-col gap-1">
             <span className="select-text text-xs font-bold text-on-surface1">{t('filter_to')}</span>
-            <CampoFecha className="input-base" name="hasta" value={filters.hasta} onChange={update} />
+            <CampoFecha className="input-base px-2 font-mono" style={ANCHO_FECHA} name="hasta" value={filters.hasta} onChange={update} />
           </label>
-          <select className="input-base" name="estado" value={filters.estado} onChange={update} aria-label={t('filter_status')}>
+          <select className="input-base" style={anchoLista([t('all_statuses'), t('status_pending_plural'), t('status_reconciled_plural')])} name="estado" value={filters.estado} onChange={update} aria-label={t('filter_status')}>
             <option value="">{t('all_statuses')}</option><option value="pendiente">{t('status_pending_plural')}</option><option value="conciliado">{t('status_reconciled_plural')}</option>
           </select>
-          <div className="flex gap-2">
+          <div className="flex min-w-[16rem] flex-1 gap-2">
             <input className="input-base min-w-0 flex-1" name="buscar" value={filters.buscar} onChange={update} placeholder={t('search_placeholder')} aria-label={t('search_aria_label')} />
             {/* No hay botón de «aplicar»: el filtro se aplica al elegir.
                 
@@ -219,7 +253,7 @@ export default function MovimientosPage() {
               title={t('clear_filters')}
               aria-label={t('clear_filters')}
               disabled={!hayFiltros}
-              onClick={() => setFilters({ cuenta: '', desde: '', hasta: '', estado: '', buscar: '' })}
+              onClick={() => setFilters(porDefecto)}
             >
               <FilterX size={16} />
             </Button>
@@ -237,14 +271,16 @@ export default function MovimientosPage() {
         {loading ? <div className="flex justify-center p-12"><Spinner size="lg" /></div> : (
           <div className="overflow-x-auto">
             <table className="w-full min-w-[940px] text-left">
-              <thead><tr className="bg-table-header text-on-table-header text-xs uppercase tracking-wider"><th className="p-3">{t('col_detail')}</th><th className="p-3">{t('col_bank')}</th><th className="p-3">{t('col_date')}</th><th className="p-3">{t('col_concept')}</th><th className="p-3 text-right">{t('col_amount')}</th><th className="p-3 text-right">{t('col_balance')}</th><th className="p-3">{t('col_reference')}</th><th className="p-3 text-center">{t('col_status')}</th></tr></thead>
+              <thead><tr className="bg-table-header text-on-table-header text-xs uppercase tracking-wider"><th className="p-3">{t('col_date')}</th><th className="p-3">{t('col_detail')}</th><th className="p-3">{t('col_bank')}</th><th className="p-3">{t('col_concept')}</th><th className="p-3 text-right">{t('col_amount')}</th><th className="p-3 text-right">{t('col_balance')}</th><th className="p-3">{t('col_reference')}</th><th className="p-3 text-center">{t('col_status')}</th></tr></thead>
               <tbody>{visibles.map((item, i) => <tr key={item.id} className={`text-sm transition-colors duration-100 hover:bg-table-row-hover hover:text-on-table-row-hover ${i % 2 === 1 ? 'bg-table-row-striped text-on-table-row-striped' : 'bg-table-row text-on-table-row'}`}>
-                <td className="p-3"><Button variant="ghost" size="xs" title={t('view_detail')} onClick={() => setSelected(item)}><Eye size={16} /></Button></td>
+                {/* La fecha, primera columna (24/12/2026, petición del usuario). */}
+                <td className="whitespace-nowrap p-3">{new Date(item.fecha).toLocaleDateString('es-ES')}</td>
+                {/* 23/12/2026, norma del usuario: el icono (y su marco) del mismo color que el texto de la fila, sea cual sea la fila. */}
+                <td className="p-3"><button type="button" className="inline-flex items-center rounded-md border border-current bg-transparent px-2 py-1 text-current hover:opacity-80" title={t('view_detail')} aria-label={t('view_detail')} onClick={() => setSelected(item)}><Eye size={16} aria-hidden="true" /></button></td>
                 {/* «Bco/Cta»: abreviatura de la entidad y alias de la cuenta,
                     ej. BS/Alkim. La abreviatura dice de qué banco es y el alias
                     distingue dos cuentas del mismo banco (26/08/2026). */}
                 <td className="p-3">{bancoBarraCuenta(item, t)}</td>
-                <td className="p-3">{new Date(item.fecha).toLocaleDateString('es-ES')}</td>
                 <td className="max-w-[320px] truncate p-3" title={item.concepto_bancario}>{item.concepto_bancario}</td>
                 <td className="p-3 text-right">{money(item.importe, item.moneda)}</td>
                 <td className="p-3 text-right">{item.saldo_posterior == null ? '' : money(item.saldo_posterior, item.moneda)}</td>

@@ -12,12 +12,13 @@ import SidebarItem from '../UI/SidebarItem';
 import SidebarGroup from '../UI/SidebarGroup';
 import SidebarSubItem from '../UI/SidebarSubItem';
 import AppBreadcrumbs from '../UI/AppBreadcrumbs';
+import AsistenteFlotante from '../Asistente/AsistenteFlotante';
 import { 
     LayoutDashboard, Briefcase, FileText, Wallet, CalendarClock, 
     Settings2, History, Building2, Sparkles, FileSignature,
-    Receipt, Landmark, PiggyBank, Calendar, Contact2, Key,
-    ReceiptEuro, HelpCircle, Scale, FileCheck, Percent, SlidersHorizontal, FolderOpen,
-    PenLine, Calculator
+    Receipt, Landmark, PiggyBank, TrendingUp, Calendar, Contact2, Key,
+    ReceiptEuro, HelpCircle, Scale, FileDown, FileCheck, Percent, SlidersHorizontal, FolderOpen,
+    PenLine, Calculator, Zap
 } from 'lucide-react';
 import { useStore } from '../../hooks/useStore';
 import { useTmTr } from '../../contexts/TmTrContext';
@@ -55,7 +56,9 @@ export const MainLayout = ({ children }) => {
     const verMovimientos = canSee('ban_transaction');
 
     // Visibilidad de grupos: ocultos si no queda ningún sub-ítem visible
-    const verGrupoContabilidad = verIngresos || verGastos || verBancos;
+    // Beneficio anual (22/12/2026): lo conciliado de los pisos.
+    const verBeneficio = canSee('ban_conciliation') && canSee('im_property');
+    const verGrupoContabilidad = verIngresos || verGastos || verBancos || verBeneficio;
     const verGrupoTesoreria = verExtractos || verHistorialExtractos || verMovimientos || verBancos || verConciliacion;
     
     // Estado PERSISTENTE del sidebar
@@ -129,21 +132,8 @@ export const MainLayout = ({ children }) => {
                             <SidebarSubItem to="/cartera/propiedades" icon={<Building2 size={13}/>} label="Propiedades" />
                             <SidebarSubItem to="/cartera/contratos" icon={<FileSignature size={13}/>} label="Contratos" />
                             {canSee('m_signature_request') && <SidebarSubItem to="/cartera/firmas" icon={<PenLine size={13}/>} label="Firmas" />}
-                            <SidebarSubItem to="/cartera/recibos" icon={<Receipt size={13}/>} label="Recibos" />
+                            {canSee('im_supply') && <SidebarSubItem to="/cartera/suministros" icon={<Zap size={13}/>} label="Suministros" />}
                         </SidebarGroup>
-
-                        {/* 5. Contabilidad (filtrado por permisos) */}
-                        {verGrupoContabilidad && (
-                            <SidebarGroup
-                                icon={<Wallet size={18} />}
-                                label="Contabilidad"
-                                collapsed={!sidebarOpen}
-                            >
-                                {verIngresos && <SidebarSubItem to="/conta/ingresos" icon={<PiggyBank size={13}/>} label="Ingresos" />}
-                                {verGastos && <SidebarSubItem to="/conta/gastos" icon={<Receipt size={13}/>} label="Gastos" />}
-                                {verBancos && <SidebarSubItem to="/conta/bancos" icon={<Landmark size={13}/>} label="Contactos y préstamos" />}
-                            </SidebarGroup>
-                        )}
 
                         {/* 6. Tesorería (filtrado por permisos) */}
                         {verGrupoTesoreria && (
@@ -156,9 +146,24 @@ export const MainLayout = ({ children }) => {
                                 {verExtractos && <SidebarSubItem to="/tesoreria/extractos" icon={<Receipt size={13}/>} label="Extractos" />}
                                 {verMovimientos && <SidebarSubItem to="/tesoreria/movimientos" icon={<ReceiptEuro size={13}/>} label="Movimientos" />}
                                 {verConciliacion && <SidebarSubItem to="/tesoreria/conciliaciones" icon={<Scale size={13}/>} label="Conciliaciones" />}
+                                {verConciliacion && <SidebarSubItem to="/tesoreria/recibos-banco" icon={<FileDown size={13}/>} label="Recibos a descargar" />}
                                 {verExtractos && <SidebarSubItem to="/tesoreria/extractos/programacion" icon={<CalendarClock size={13}/>} label="Descargas programadas" />}
                                 {verHistorialExtractos && <SidebarSubItem to="/tesoreria/extractos/logs" icon={<History size={13}/>} label="Historial de extractos" />}
                                 {verHistorialExtractos && <SidebarSubItem to="/tesoreria/extractos-fiscales" icon={<FileCheck size={13}/>} label="Extractos fiscales" />}
+                            </SidebarGroup>
+                        )}
+
+                        {/* Contabilidad: justo delante de Fiscalidad (24/12/2026, petición del usuario; antes antes de Tesorería) */}
+                        {verGrupoContabilidad && (
+                            <SidebarGroup
+                                icon={<Wallet size={18} />}
+                                label="Contabilidad"
+                                collapsed={!sidebarOpen}
+                            >
+                                {verBeneficio && <SidebarSubItem to="/conta/beneficio" icon={<TrendingUp size={13}/>} label="Beneficio anual" />}
+                                {verIngresos && <SidebarSubItem to="/conta/ingresos" icon={<PiggyBank size={13}/>} label="Ingresos" />}
+                                {verGastos && <SidebarSubItem to="/conta/gastos" icon={<Receipt size={13}/>} label="Gastos" />}
+                                {verBancos && <SidebarSubItem to="/conta/bancos" icon={<Landmark size={13}/>} label="Contactos y préstamos" />}
                             </SidebarGroup>
                         )}
 
@@ -209,6 +214,8 @@ export const MainLayout = ({ children }) => {
                     <AppBreadcrumbs />
                     {children}
                 </main>
+                {/* Asistente de IA (24/12/2026, petición del usuario): botón flotante en todas las pantallas. */}
+                <AsistenteFlotante />
             </div>
         </div>
     );

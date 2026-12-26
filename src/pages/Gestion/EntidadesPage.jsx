@@ -23,6 +23,7 @@ import Tooltip from '../../components/UI/Tooltip';
 import { apiFetch, authHeaders } from '../../services/api';
 import { useTmTr } from '../../contexts/TmTrContext';
 import DocumentosObjeto from '../../components/Documentos/DocumentosObjeto';
+import LecturaFacturaHacienda from '../Cartera/LecturaFacturaHacienda';
 import FichaConPestanas from '../../components/UI/FichaConPestanas';
 import {
   CabeceraPagina, Panel, CabeceraPanel, Campo, Leyenda, AvisoError, AvisoAtencion, Ayuda, SinDato,
@@ -30,10 +31,13 @@ import {
 } from '../../components/UI/TemaPagina';
 import { formatPorcentaje } from '../../utils/format';
 import CampoFecha from '../../components/UI/CampoFecha';
+import { ANCHO_FECHA } from '../../utils/anchoLista';
 
 const TIPOS = ['PERSONAL', 'CB', 'SC', 'SL', 'SA'];
 // Grupos de documentos con pestaña propia (02/12/2026): migraciones 2026.12.02d y 2026.12.02e.
 const GRUPO_MARKETING = 'MARKETING';
+// Facturas generales de la entidad (22/12/2026): misma carpeta raíz que las de las propiedades.
+const GRUPO_FACTURAS = 'FACTURAS_PERIODICAS';
 const GRUPO_PLANTILLAS = 'ENTIDAD_PLANTILLAS';
 const GRUPO_MULTIMEDIA = 'ENTIDAD_MULTIMEDIA';
 // Orden de la lista: por forma (persona, CB, SC, SL, SA) y, dentro, por nombre (03/10/2026).
@@ -71,7 +75,8 @@ const fecha = (v) => {
 };
 
 async function pedir(url, opciones = {}) {
-  const r = await apiFetch(url, { ...opciones, headers: authHeaders() });
+  // Cuerpo JSON (texto): con su Content-Type (22/12/2026, reparto de gastos generales); FormData, sin tocar.
+  const r = await apiFetch(url, { ...opciones, headers: { ...authHeaders(), ...(typeof opciones.body === 'string' ? { 'Content-Type': 'application/json' } : {}) } });
   const b = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(b.message || (b.errors && b.errors[0]?.message) || `Error ${r.status}`);
   return b;
@@ -124,6 +129,11 @@ export default function EntidadesPage() {
     if (e) abrirFicha(e, params.get('pestana') || 'datos');
   }, [entidades]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // Lectura de las facturas generales al subirlas (22/12/2026): una cola, como en las propiedades.
+  const [colaFacturas, setColaFacturas] = useState([]);
+  const [versionFacturas, setVersionFacturas] = useState(0);
+  const encolarFactura = (a) => setColaFacturas((c) => [...c, a]);
+  const siguienteFactura = () => setColaFacturas((c) => c.slice(1));
   const abrirFicha = (entidad = null, pestana = 'datos') => {
     setError(''); setAviso('');
     setForm(entidad
@@ -292,8 +302,15 @@ export default function EntidadesPage() {
                     {TIPOS.map((v) => <option key={v} value={v}>{etiquetaTipo(v)}</option>)}
                   </select>
                 </Campo>
-                <div className={esPF ? 'sm:col-span-2' : ''}>
-                  <Campo etiqueta={esPF ? t('nombre_completo', 'Nombre y apellidos (como en el documento)') : t('razon_social_pj', 'Razón social')}><input value={form.razon_social} maxLength={200} onChange={(e) => setForm((f) => ({ ...f, razon_social: e.target.value }))} className={CLASE_INPUT + marca('razon_social')} /></Campo>
+                {/* 23/12/2026, petición del usuario: el nombre al ancho de un nombre largo (no a toda la ficha) y, a continuación,
+                    la fecha de nacimiento (dd/mm/aaaa) de las personas (antes iba en «Documento de identidad»). */}
+                <div className={`${esPF ? 'sm:col-span-2' : ''} flex flex-wrap items-end gap-4`}>
+                  <div style={{ width: 'calc(40ch + 1.5rem)', maxWidth: '100%' }}>
+                    <Campo etiqueta={esPF ? t('nombre_completo', 'Nombre y apellidos (como en el documento)') : t('razon_social_pj', 'Razón social')}><input value={form.razon_social} maxLength={200} onChange={(e) => setForm((f) => ({ ...f, razon_social: e.target.value }))} className={CLASE_INPUT + marca('razon_social')} /></Campo>
+                  </div>
+                  {esPF && (
+                    <Campo etiqueta={t('fecha_nacimiento', 'Fecha de nacimiento')}><CampoFecha max={hoy()} value={form.fecha_nacimiento} onChange={(e) => setForm((f) => ({ ...f, fecha_nacimiento: e.target.value }))} className={`${CLASE_INPUT} px-2 font-mono${marca('fecha_nacimiento')}`} style={ANCHO_FECHA} /></Campo>
+                  )}
                 </div>
                 {!esPF && <Campo etiqueta={t('nif_pj', 'NIF')}><input value={form.nif} maxLength={20} onChange={(e) => setForm((f) => ({ ...f, nif: e.target.value.toUpperCase() }))} className={`${CLASE_INPUT} font-mono`} /></Campo>}
                 {esSysadmin && (
@@ -316,7 +333,6 @@ export default function EntidadesPage() {
                   </Campo>
                   <Campo etiqueta={t('numero_documento', 'Nº de documento')}><input value={form.nif} maxLength={20} onChange={(e) => setForm((f) => ({ ...f, nif: e.target.value.toUpperCase() }))} className={`${CLASE_INPUT} font-mono${marca('nif')}`} /></Campo>
                   <Campo etiqueta={t('fecha_caducidad_doc', 'Caducidad del documento')}><CampoFecha value={form.fecha_caducidad_doc} onChange={(e) => setForm((f) => ({ ...f, fecha_caducidad_doc: e.target.value }))} className={CLASE_INPUT + marca('fecha_caducidad_doc')} /></Campo>
-                  <Campo etiqueta={t('fecha_nacimiento', 'Fecha de nacimiento')}><CampoFecha max={hoy()} value={form.fecha_nacimiento} onChange={(e) => setForm((f) => ({ ...f, fecha_nacimiento: e.target.value }))} className={CLASE_INPUT + marca('fecha_nacimiento')} /></Campo>
                   <Campo etiqueta={t('nacionalidad', 'Nacionalidad (código país)')}><input value={form.nacionalidad} maxLength={2} onChange={(e) => setForm((f) => ({ ...f, nacionalidad: e.target.value.toUpperCase() }))} className={`${CLASE_INPUT} font-mono${marca('nacionalidad')}`} /></Campo>
                   <Campo etiqueta={t('fecha_baja', 'Fecha de baja')}><CampoFecha value={form.fecha_baja} onChange={(e) => setForm((f) => ({ ...f, fecha_baja: e.target.value }))} className={CLASE_INPUT} /></Campo>
                 </fieldset>
@@ -382,7 +398,7 @@ export default function EntidadesPage() {
                   tabla="m_company" id={modal.entidad.id} soloLectura={!puedeEditar(modal.entidad)}
                   ficha={form}
                   // Marketing (02/12/2026) tiene su pestaña en las entidades que no son personas.
-                  {...(modal.entidad.tipo !== 'PERSONAL' ? { excluirGrupo: [GRUPO_PLANTILLAS, GRUPO_MULTIMEDIA, GRUPO_MARKETING], avisoExcluido: t('grupos_en_pestanas', 'Las plantillas, el material multimedia y el de marketing están en sus pestañas.') } : {})}
+                  {...(modal.entidad.tipo !== 'PERSONAL' ? { excluirGrupo: [GRUPO_PLANTILLAS, GRUPO_MULTIMEDIA, GRUPO_MARKETING, GRUPO_FACTURAS], avisoExcluido: t('grupos_en_pestanas', 'Las plantillas, el material multimedia y el de marketing están en sus pestañas.') } : {})}
                   // Los datos elegidos del DNI van al formulario y a la pestaña
                   // Datos; se guardan con «Guardar» (decidido con el usuario).
                   onDatosDocumento={(cambios) => {
@@ -407,6 +423,18 @@ export default function EntidadesPage() {
                 />
               ) },
             // Pestañas Plantillas, Multimedia y Marketing (02/12/2026, petición del usuario). Solo empresas y CB, no personas.
+            // Facturas (22/12/2026, petición del usuario): las generales de la entidad (dominio, IA, servidor…), como la
+            // pestaña Facturas de las propiedades: por años, con tipo para Hacienda y lectura de los datos al subir.
+            ...(modal.entidad && modal.entidad.tipo !== 'PERSONAL' ? [{
+              id: 'facturas', etiqueta: t('pestana_facturas', 'Facturas'), requiereGuardado: true,
+              contenido: (
+                <div className="space-y-4">
+                  <RepartoGastos t={t} entidadId={modal.entidad.id} puedeEditar={puedeEditar(modal.entidad)} />
+                  <DocumentosObjeto version={versionFacturas} tabla="m_company" id={modal.entidad.id} soloLectura={!puedeEditar(modal.entidad)}
+                    onSubido={encolarFactura} leibles onLeer={encolarFactura} grupo={GRUPO_FACTURAS} porAnyo tipoHacienda haciendaPorDefecto="GASTO_CORRIENTE" />
+                </div>
+              ),
+            }] : []),
             ...(modal.entidad && modal.entidad.tipo !== 'PERSONAL' ? [
               [GRUPO_PLANTILLAS, 'plantillas', t('pestana_plantillas', 'Plantillas')],
               [GRUPO_MULTIMEDIA, 'multimedia', t('pestana_multimedia', 'Multimedia')],
@@ -416,6 +444,17 @@ export default function EntidadesPage() {
               contenido: <DocumentosObjeto tabla="m_company" id={modal.entidad.id} soloLectura={!puedeEditar(modal.entidad)} grupo={grupo} />,
             })) : []),
           ]}
+        />
+      )}
+
+      {colaFacturas[0] && modal?.entidad?.id && (
+        <LecturaFacturaHacienda
+          key={colaFacturas[0].id}
+          rutaBase={`/propiedades/entidad/${modal.entidad.id}`}
+          archivo={colaFacturas[0]}
+          posicion={colaFacturas.length > 1 ? `1 / ${colaFacturas.length}` : ''}
+          onCerrar={siguienteFactura}
+          onGuardado={() => setVersionFacturas((v) => v + 1)}
         />
       )}
 
@@ -479,5 +518,54 @@ export default function EntidadesPage() {
         </VentanaModal>
       )}
     </div>
+  );
+}
+
+/**
+ * Reparto de las facturas generales del año entre los pisos alquilados (22/12/2026, petición del usuario): partes
+ * iguales; cuenta en el IRPF de cada piso (casilla de la factura) y en el Beneficio anual.
+ */
+function RepartoGastos({ t, entidadId, puedeEditar: editable }) {
+  const [anio, setAnio] = useState(String(new Date().getFullYear()));
+  const [datos, setDatos] = useState(null);
+  const [marcados, setMarcados] = useState([]);
+  const [aviso, setAviso] = useState('');
+  const [error, setError] = useState('');
+  useEffect(() => {
+    setAviso(''); setError('');
+    pedir(`/propiedades/entidad/${entidadId}/reparto?anio=${anio}`)
+      .then((r) => { setDatos(r.data); setMarcados(r.data.propiedades.filter((p) => p.incluida).map((p) => p.id)); })
+      .catch((e) => { setDatos(null); setError(e.message); });
+  }, [entidadId, anio]);
+  const alternar = (id, si) => setMarcados((m) => (si ? [...new Set([...m, id])] : m.filter((x) => x !== id)));
+  const guardar = async () => {
+    setAviso(''); setError('');
+    try {
+      const r = await pedir(`/propiedades/entidad/${entidadId}/reparto`, { method: 'PUT', body: JSON.stringify({ anio: Number(anio), propiedades: marcados }) });
+      setDatos(r.data);
+      setAviso(marcados.length ? t('reparto_guardado', 'Reparto guardado: {n} pisos.').replace('{n}', marcados.length) : t('reparto_ninguno', 'Sin pisos: las facturas generales de este año no van a ningún piso.'));
+    } catch (e) { setError(e.message); }
+  };
+  const anios = Array.from({ length: 6 }, (_, i) => String(new Date().getFullYear() + 1 - i));
+  return (
+    <Recuadro>
+      <fieldset className="space-y-3">
+        <legend className="select-text text-sm font-black">{t('reparto_titulo', 'Reparto de los gastos generales')}</legend>
+        <Ayuda className="select-text">{t('reparto_ayuda', 'Las facturas generales del año se dividen en partes iguales entre los pisos marcados (IRPF y Beneficio anual).')}</Ayuda>
+        <div className="flex flex-wrap items-end gap-4">
+          <Campo etiqueta={t('reparto_anio', 'Año')}>
+            <select className="input-base w-auto py-2 font-mono text-sm" value={anio} onChange={(e) => setAnio(e.target.value)}>
+              {anios.map((a) => <option key={a} value={a}>{a}</option>)}
+            </select>
+          </Campo>
+          {(datos?.propiedades || []).map((p) => (
+            <Toggle key={p.id} label={p.codigo} title={p.nombre} checked={marcados.includes(p.id)} disabled={!editable} onChange={(si) => alternar(p.id, si)} />
+          ))}
+          {editable && <Button size="sm" variant="primary" onClick={guardar}>{t('reparto_guardar', 'Guardar el reparto')}</Button>}
+        </div>
+        {aviso && <p role="status" className="select-text text-sm font-bold">{aviso}</p>}
+        <AvisoError>{error}</AvisoError>
+      </fieldset>
+    </Recuadro>
   );
 }

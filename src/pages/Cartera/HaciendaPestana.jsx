@@ -17,6 +17,8 @@ import React, { useCallback, useEffect, useState } from 'react';
 import VisorFactura from '../../components/Documentos/VisorFactura';
 import { TIPOS_HACIENDA } from '../../components/Documentos/DocumentosObjeto';
 import { apiFetch, authHeaders } from '../../services/api';
+import Button from '../../components/UI/Button';
+import { Download } from 'lucide-react';
 import { useTmTr } from '../../contexts/TmTrContext';
 import { formatImporte } from '../../utils/format';
 import { CLASE_INPUT, TablaTema, TD, claseFila, FilaVacia, AvisoError, AvisoAtencion, MICRO, Ayuda } from '../../components/UI/TemaPagina';
@@ -53,6 +55,29 @@ export default function HaciendaPestana({ propiedadId, propiedadNombre = '', pue
       const enlace = document.createElement('a'); enlace.href = data.url; enlace.rel = 'noopener';
       document.body.appendChild(enlace); enlace.click(); enlace.remove();
     } catch (e) { setError(e.message); }
+  };
+
+  // «Expediente para Hacienda» (24/12/2026, petición del usuario): ZIP con los justificantes de la renta del año, una
+  // carpeta por casilla, los extractos bancarios y un índice con lo que falta.
+  const [bajando, setBajando] = useState(false);
+  const [avisoExp, setAvisoExp] = useState('');
+  const expediente = async () => {
+    setError(''); setAvisoExp(''); setBajando(true);
+    try {
+      const a = anyo || d?.anyo;
+      const r = await apiFetch(`/propiedades/${propiedadId}/expediente?anyo=${a}`, { headers: authHeaders() });
+      if (!r.ok) { const b = await r.json().catch(() => ({})); throw new Error(b.message || `Error ${r.status}`); }
+      const blob = await r.blob();
+      const cd = r.headers.get('Content-Disposition') || '';
+      const nombre = decodeURIComponent((cd.match(/filename\*=UTF-8''([^;]+)/) || [])[1] || `expediente ${a}.zip`);
+      const url = URL.createObjectURL(blob);
+      const enlace = document.createElement('a'); enlace.href = url; enlace.download = nombre;
+      document.body.appendChild(enlace); enlace.click(); enlace.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 10000);
+      const faltan = Number(r.headers.get('X-Faltan-Justificantes') || 0);
+      setAvisoExp(faltan ? `⚠ ${t('exp_faltan', 'Descargado. Faltan {n} justificantes: están marcados «FALTA» en el INDICE.').replace('{n}', faltan)}`
+        : t('exp_ok', 'Descargado. Todos los movimientos que van a la renta tienen su justificante.'));
+    } catch (e) { setError(e.message); } finally { setBajando(false); }
   };
 
   if (!d && !error) return <p className={MICRO}>{t('cargando', 'Cargando…')}</p>;
@@ -97,6 +122,10 @@ export default function HaciendaPestana({ propiedadId, propiedadNombre = '', pue
     <div className="space-y-5">
       <div className="flex flex-wrap items-center gap-3">
         <h3 className="text-lg font-black tracking-tight">{t('titulo', 'Resumen para la Renta {a}').replace('{a}', d.anyo)}{propiedadNombre ? ` · ${propiedadNombre}` : ''}</h3>
+        <Button size="sm" variant="secondary" leftIcon={<Download size={15} />} loading={bajando} disabled={bajando} onClick={expediente}
+          title={t('exp_ayuda', 'ZIP con los justificantes de todo lo que va a la renta este año, por casilla, los extractos bancarios y un índice')}>
+          {t('exp_boton', 'Expediente para Hacienda')}
+        </Button>
         <label className="ml-auto flex items-center gap-2 text-sm font-bold">
           {t('anyo', 'Año')}
           <select value={anyo || d.anyo} onChange={(e) => setAnyo(e.target.value)} className={`${CLASE_INPUT} w-auto`}>
@@ -106,6 +135,7 @@ export default function HaciendaPestana({ propiedadId, propiedadNombre = '', pue
       </div>
       <Ayuda>{t('solo_gastos', 'De momento solo gastos: sale de las facturas de la pestaña Facturas con sus datos para Hacienda. Importes: el total de cada factura. Pulsa una factura para verla o corregir sus datos.')}</Ayuda>
       <AvisoError>{error}</AvisoError>
+      {avisoExp && <p role="status" className="select-text font-bold">{avisoExp}</p>}
 
       {d.avisos.sin_datos.length > 0 && <AvisoAtencion>{t('aviso_sin_datos', 'Facturas sin datos para Hacienda (no cuentan hasta que se guarden):')} {listaAviso(d.avisos.sin_datos)}</AvisoAtencion>}
       {d.avisos.sin_tipo.length > 0 && <AvisoAtencion>{t('aviso_sin_tipo', 'Facturas sin tipo para Hacienda:')} {listaAviso(d.avisos.sin_tipo)}</AvisoAtencion>}

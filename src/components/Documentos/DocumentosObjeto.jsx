@@ -15,9 +15,11 @@
  * Textos: s_dictionary, contexto «Documentos» y «CategoriaArchivo» (4 idiomas).
  */
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Upload, Download, Trash2, Pencil, Plus, ChevronDown, ChevronRight, ChevronsDownUp, ChevronsUpDown, ScanText, Link2, Unlink, AlertTriangle, Lock, CheckCircle2, X, Eye, EyeOff, KeyRound, RotateCw, ArrowUp, ArrowDown } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
+import { Upload, Download, Trash2, Pencil, Plus, ChevronDown, ChevronRight, ChevronsDownUp, ChevronsUpDown, ScanText, Link2, Unlink, AlertTriangle, Lock, CheckCircle2, X, Eye, EyeOff, KeyRound, RotateCw, ArrowUp, ArrowDown, Star, FolderTree } from 'lucide-react';
 import ZonaArchivos, { VentanaEmergente, carpetasDe, conRuta, rutaArchivo } from '../UI/ZonaArchivos';
 import SelectLista from '../UI/SelectLista';
+import { anchoLista } from '../../utils/anchoLista';
 import TiposDocumento, { confirmarBorrarGrupo } from './TiposDocumento';
 import { destinoIrpf, nombreCasillaIrpf } from '../../utils/casillasIrpf';
 import CampoCasillaIrpf from './CampoCasillaIrpf';
@@ -26,6 +28,7 @@ import VisorFactura from './VisorFactura';
 import { useStore } from '../../hooks/useStore';
 import { ordenArbol, subarbol, NIVEL_MAXIMO } from './ordenTipos';
 import Button from '../UI/Button';
+import ExploradorDocumentos from './ExploradorDocumentos';
 import Tooltip from '../UI/Tooltip';
 import { apiFetch, authHeaders } from '../../services/api';
 import { useTmTr } from '../../contexts/TmTrContext';
@@ -193,9 +196,10 @@ const REVISAR = ['domicilio', 'municipio', 'provincia'];
  *                      (plegable; abierto el año en curso), hay filtro de ejercicio y, al
  *                      subir sin ejercicio, se pone el año de la fecha del documento (o el actual).
  */
-export default function DocumentosObjeto({ tabla, id, soloLectura = false, onDocumentoIdentidad, ficha = null, onDatosDocumento, onSubido, leibles = [], onLeer, grupo = null, excluirGrupo = null, avisoExcluido = '', porAnyo = false, destinos = null, tipoHacienda = false, conRaiz = false, conEnlaces = true, version = 0 }) {
+export default function DocumentosObjeto({ tabla, id, soloLectura = false, onDocumentoIdentidad, ficha = null, onDatosDocumento, onSubido, leibles = [], onLeer, grupo = null, excluirGrupo = null, avisoExcluido = '', porAnyo = false, destinos = null, tipoHacienda = false, haciendaPorDefecto = '', conRaiz = false, conEnlaces = true, version = 0 }) {
   const { t } = useTmTr('Documentos');
   const { t: tc } = useTmTr('CategoriaArchivo');
+  const navegar = useNavigate();   // estrella de los documentos conciliados (23/12/2026)
   const [datos, setDatos] = useState(null);
   const [error, setError] = useState('');
   const [retencion, setRetencion] = useState(null);
@@ -212,9 +216,10 @@ export default function DocumentosObjeto({ tabla, id, soloLectura = false, onDoc
   const clavePlegados = `documentos.plegados.${tabla}.${id}`;
   const [plegados, setPlegados] = useState(() => new Set());
   // Orden de las facturas dentro de cada año (09/12/2026, petición del usuario): por nombre
-  // o por total, pulsando el rótulo de la columna en la fila del año. Por defecto, nombre ascendente.
-  const [ordenFacturas, setOrdenFacturas] = useState({ campo: 'nombre', asc: true });
-  const cambiarOrden = (campo) => setOrdenFacturas((o) => (o.campo === campo ? { campo, asc: !o.asc } : { campo, asc: true }));
+  // o por total, pulsando el rótulo de la columna en la fila del año. Por defecto, nombre DESCENDENTE (25/12/2026,
+  // petición del usuario: con «AAAA.MM …» delante, la factura más reciente arriba).
+  const [ordenFacturas, setOrdenFacturas] = useState({ campo: 'nombre', asc: false });
+  const cambiarOrden = (campo) => setOrdenFacturas((o) => (o.campo === campo ? { campo, asc: !o.asc } : { campo, asc: campo !== 'nombre' }));
   const ordenarFacturas = (lista) => {
     if (!tipoHacienda) return lista;
     const nombre = (a) => String((a.es_enlace && a.enlace_nombre) || a.nombre_original || '');
@@ -415,6 +420,33 @@ export default function DocumentosObjeto({ tabla, id, soloLectura = false, onDoc
     return salida;
   };
   const plegar = (codigo) => setPlegados((p) => { const n = new Set(p); if (n.has(codigo)) n.delete(codigo); else n.add(codigo); return n; });
+  // «Ir a la carpeta» (23/12/2026, petición del usuario): al elegir una carpeta o subcarpeta se cierran todas las demás
+  // y queda abierta solo la elegida (con las carpetas de las que cuelga, para que se vea). '' = todas abiertas.
+  const [carpetaVista, setCarpetaVista] = useState('');
+  // «Navegar» (24/12/2026, petición del usuario): explorador de carpetas, como el de «Mover», para ir directamente a una.
+  const [navegando, setNavegando] = useState(false);
+  const irDesdeExplorador = (d) => {
+    setNavegando(false);
+    if (d.tabla === tabla && Number(d.id) === Number(id)) {
+      const c = (datos?.categorias || []).find((k) => Number(k.id) === Number(d.carpeta));
+      if (c) irACarpeta(c.codigo);
+      return;
+    }
+    // Otra ficha: se abre su pestaña de documentos.
+    if (d.tabla === 'im_property') navegar(`/cartera/propiedades?id=${d.id}&pestana=documentos`);
+  };
+  const irACarpeta = (codigo) => {
+    setCarpetaVista(codigo);
+    if (!codigo) { setPlegados(new Set()); return; }
+    const i = arbol.findIndex((f) => f.g.codigo === codigo);
+    if (i < 0) return;
+    const abiertas = new Set([codigo]);
+    for (let k = i - 1, nivel = arbol[i].nivel; k >= 0 && nivel > 0; k -= 1) {
+      if (arbol[k].nivel < nivel) { abiertas.add(arbol[k].g.codigo); nivel = arbol[k].nivel; }
+    }
+    setPlegados(new Set(arbol.map((f) => f.g.codigo).filter((c) => !abiertas.has(c))));
+    setTimeout(() => document.querySelector(`[data-carpeta="${CSS.escape(codigo)}"]`)?.scrollIntoView({ block: 'start', behavior: 'smooth' }), 60);
+  };
   const sangria = (c) => (c?.nivel ? `${'\u00A0\u00A0\u00A0'.repeat(c.nivel)}↳ ` : '');
 
   const nuevaSubida = (categoria = null, destino = null) => {
@@ -464,7 +496,8 @@ export default function DocumentosObjeto({ tabla, id, soloLectura = false, onDoc
       if (HACIENDA_POR_TIPO[c.codigo]) return HACIENDA_POR_TIPO[c.codigo];
       c = c.padre_id != null ? categoria(c.padre_id) : null;
     }
-    return '';
+    // Facturas generales de una entidad (22/12/2026): cualquier carpeta suya es gasto corriente (`haciendaPorDefecto`).
+    return id != null && id !== '' ? haciendaPorDefecto : '';
   };
   const nombreHacienda = (v) => t(`hacienda_${v}`, (TIPOS_HACIENDA.find(([k]) => k === v) || [null, v])[1]);
   const ayudaHacienda = (v) => t(`hacienda_ayuda_${v}`, (TIPOS_HACIENDA.find(([k]) => k === v) || [])[2] || '');
@@ -1074,13 +1107,20 @@ export default function DocumentosObjeto({ tabla, id, soloLectura = false, onDoc
                     {a.es_enlace && <BotonFila icono={<Unlink size={15} />} titulo={esFoto(a) ? t('quitar_enlace', 'Quitar enlace (la foto original no se toca)') : t('quitar_enlace_doc', 'Quitar enlace (el documento original no se toca)')} onClick={() => quitarEnlace(a)} />}
                     {a.es_enlace && <BotonFila icono={<Pencil size={15} />} titulo={t('enlace_renombrar', 'Cambiar el nombre del enlace')} onClick={() => { setError(''); setEnlace({ archivo: a, enlace_id: a.enlace_id, nombre: a.enlace_nombre || '' }); }} />}
                     {!a.es_enlace && a.principal && <BotonFila icono={<Link2 size={15} />} titulo={t('enlazar', 'Ver también en otro tipo…')} onClick={() => { setError(''); setEnlace({ archivo: a, categoria_id: '', nombre: '' }); }} />}
-                    {!a.es_enlace && <BotonFila icono={<Pencil size={15} />} titulo={t('editar', 'Editar')} onClick={() => { setError(''); setEdicion({ archivo: a, destino: destinoDe(a), campos: { nombre: String(a.nombre_original || '').replace(/\.[^.]+$/, ''), categoria_id: a.categoria_id, fecha_documento: fecha(a.fecha_documento), ejercicio: a.ejercicio || '', sufijo: a.sufijo || '', fecha_caducidad: fecha(a.fecha_caducidad), descripcion: a.descripcion || '', confidencial: Boolean(Number(a.confidencial)), autorizaciones: (a.autorizaciones || []).map((x) => x.id), ...(tipoHacienda ? { tipo_hacienda: a.tipo_hacienda || haciendaDe(a.categoria_id), casilla_irpf: a.factura_casilla_irpf || '' } : {}) } }); }} />}
+                    {!a.es_enlace && <BotonFila icono={<Pencil size={15} />} titulo={t('editar', 'Editar')} onClick={() => { setError(''); setEdicion({ archivo: a, destino: destinoDe(a), campos: { nombre: String(a.nombre_original || '').replace(/\.[^.]+$/, ''), categoria_id: a.categoria_id, fecha_documento: fecha(a.fecha_documento), ejercicio: a.ejercicio || '', sufijo: a.sufijo || '', fecha_caducidad: fecha(a.fecha_caducidad), poliza_numero: a.poliza_numero || '', descripcion: a.descripcion || '', confidencial: Boolean(Number(a.confidencial)), autorizaciones: (a.autorizaciones || []).map((x) => x.id), ...(tipoHacienda ? { tipo_hacienda: a.tipo_hacienda || haciendaDe(a.categoria_id), casilla_irpf: a.factura_casilla_irpf || '' } : {}) } }); }} />}
                     {a.principal && <BotonFila icono={<Trash2 size={15} />} titulo={t('papelera', 'Mover a la papelera')} onClick={() => papelera(a)} />}
                   </>}
                 </span>
                 <div className="min-w-0 flex-1">
                   <p className="flex min-w-0 flex-wrap items-center gap-y-1 text-sm font-black tracking-tight [&>*]:shrink-0">
                     {/* 20/12/2026: en fila flexible; si no, con la etiqueta «Pendiente de subir» el nombre quedaba fuera y solo se veía «…». El nombre entero, en otra línea si no cabe. */}
+                    {/* Usado en Conciliaciones (23/12/2026, petición del usuario): estrella azul del tema; lleva al movimiento. */}
+                    {a.conciliado_mov && (
+                      <button type="button" className="mr-1.5 inline-flex rounded p-0.5 hover:opacity-80" title={t('conciliado', 'Conciliado')} aria-label={t('conciliado_ir', 'Conciliado: ir al movimiento del banco')}
+                        onClick={() => navegar(`/tesoreria/conciliaciones?mov=${a.conciliado_mov}`)}>
+                        <Star size={16} strokeWidth={2} fill="var(--color-primary)" aria-hidden="true" />
+                      </button>
+                    )}
                     {caducado(a) && <span className="mr-2 rounded-full border-2 border-on-destructive px-2 text-[10px] uppercase tracking-widest">{t('caducado', 'Caducado')}</span>}
                     {Number(a.confidencial) === 1 && <Lock size={13} className="mr-1 inline" aria-label={t('confidencial_corto', 'Confidencial')} />}
                     {Number(a.cifrado) === 1 && <KeyRound size={13} className="mr-1 inline" aria-label={t('cifrado', 'Guardado cifrado')} />}
@@ -1097,6 +1137,7 @@ export default function DocumentosObjeto({ tabla, id, soloLectura = false, onDoc
                       tipoHacienda && a.incluido_en && t('incluido_en', 'incluida en «{n}»').replace('{n}', a.incluido_en),
                       tipoHacienda && !a.incluido_en && !Number(a.con_datos_factura) && t('sin_datos_factura', 'sin datos para Hacienda'),
                       a.fecha_caducidad && `${t('caduca', 'caduca')} ${fecha(a.fecha_caducidad)}`,
+                      a.poliza_numero && `${t('poliza_numero', 'Nº de póliza')} ${a.poliza_numero}`,
                       a.es_enlace ? (a.enlace_nombre ? t('enlace_doc_nombre', 'Enlace a «{n}», que está en «{c}»').replace('{n}', a.nombre_original)
                         : esFoto(a) ? t('enlace_de', 'Enlace: la foto está en «{c}»') : t('enlace_doc_de', 'Enlace: el documento está en «{c}»')).replace('{c}', carpetaOriginal(a))
                         : !a.principal && t('vinculado', 'vinculado desde otro objeto'), a.descripcion].filter(Boolean).join(' · ')}
@@ -1221,8 +1262,10 @@ export default function DocumentosObjeto({ tabla, id, soloLectura = false, onDoc
             </button>
           );
           return (
+            <>
+            {/* «Nombre» a la izquierda, junto al título del año (25/12/2026, petición del usuario). */}
+            {!nivel && <span className="ml-6 shrink-0 text-left"><Rotulo campo="nombre" texto={t('nombre_factura', 'Nombre')} /></span>}
             <span className="ml-auto flex items-center gap-3 px-4" title={t('suma_anyo', 'Suma de {n} factura(s) con datos').replace('{n}', conDatos.length)}>
-              <span className="shrink-0 text-right">{!nivel && <Rotulo campo="nombre" texto={t('nombre_factura', 'Nombre')} />}</span>
               {columnasFactura(esHipoteca(g.codigo)).map(([k, rot, campo]) => [k, rot, suma(campo)]).map(([k, rot, v]) => (
                 <span key={k} className="w-28 shrink-0 text-right">
                   {nivel ? null : (k === 'total' ? <span className="block"><Rotulo campo="total" texto={rot} /></span> : <span className="block text-[10px] font-black uppercase tracking-widest">{rot}</span>)}
@@ -1230,6 +1273,7 @@ export default function DocumentosObjeto({ tabla, id, soloLectura = false, onDoc
                 </span>
               ))}
             </span>
+            </>
           );
         })()}
       </li>
@@ -1295,7 +1339,7 @@ export default function DocumentosObjeto({ tabla, id, soloLectura = false, onDoc
   };
 
   const pintarArbol = (lista, pre = '', destino = null) => lista.map(({ g, nivel, total, tieneHijos }) => (
-        <section key={pre + g.codigo} className="overflow-hidden rounded-2xl border border-border" style={nivel ? { marginLeft: `${nivel * 2}rem` } : undefined}>
+        <section key={pre + g.codigo} data-carpeta={pre + g.codigo} className="overflow-hidden rounded-2xl border border-border" style={nivel ? { marginLeft: `${nivel * 2}rem` } : undefined}>
           {/* Títulos de nivel 1 (grupos principales) en un tono más oscuro del
               color de cabecera del tema (15/10/2026); los subgrupos, el normal. */}
           <h3 className={`flex items-center gap-3 bg-table-header px-4 py-2.5 text-[11px] font-black uppercase tracking-widest text-on-table-header ${g.archivos.length && !plegados.has(pre + g.codigo) ? 'border-b border-border' : ''}`}
@@ -1691,6 +1735,32 @@ export default function DocumentosObjeto({ tabla, id, soloLectura = false, onDoc
       )}
 
       {avisoExcluido && <p className="text-xs font-bold uppercase tracking-widest">{avisoExcluido}</p>}
+      {/* «Ir a la carpeta» (23/12/2026): lista de carpetas y subcarpetas con documentos; al elegir una, se cierran las demás. */}
+      {!bloques && arbol.length > 1 && (() => {
+        const opciones = [{ value: '', label: t('todas_carpetas', 'Todas las carpetas') },
+          ...arbol.map((f) => ({ value: f.g.codigo, label: `${f.nivel ? `${'\u00A0\u00A0\u00A0'.repeat(f.nivel)}↳ ` : ''}${tc(f.g.codigo, f.g.nombre)} (${f.total})` }))];
+        return (
+          <div className="flex flex-wrap items-center gap-2">
+          <Button type="button" size="sm" variant="secondary" leftIcon={<FolderTree size={15} />} onClick={() => setNavegando(true)}
+            title={t('navegar_ayuda', 'Ver las carpetas como en el Explorador de archivos e ir a una')}>{t('navegar', 'Navegar')}</Button>
+          <label className="flex flex-wrap items-center gap-2">{/* etiqueta y lista en una sola fila (23/12/2026) */}
+            <span className="select-text text-[11px] font-black uppercase tracking-widest">{t('ir_carpeta', 'Ir a la carpeta')}</span>
+            {/* Con buscador en la primera fila (23/12/2026, petición del usuario): al teclear solo quedan las carpetas con ese texto. */}
+            <span style={anchoLista(opciones.map((o) => o.label))} className="inline-block max-w-full">
+              <SelectLista value={carpetaVista} onChange={irACarpeta} opciones={opciones} ariaLabel={t('ir_carpeta', 'Ir a la carpeta')}
+                buscador textoBuscar={t('buscar_carpeta', 'Buscar carpeta…')}
+                className="input-base h-9 w-full rounded-lg border-border bg-background px-2 text-sm font-bold" />
+            </span>
+          </label>
+          </div>
+        );
+      })()}
+      {navegando && (
+        <VentanaModal titulo={t('navegar', 'Navegar')} onCerrar={() => setNavegando(false)}>
+          <ExploradorDocumentos t={t} inicio={{ tabla, id: Number(id), carpeta: (datos?.categorias || []).find((k) => k.codigo === carpetaVista)?.id || null }}
+            onCarpeta={irDesdeExplorador} textoCarpeta={t('ir_a_carpeta', 'Ver esta carpeta: {c}')} />
+        </VentanaModal>
+      )}
 
       {/* Expandir / compactar todos los grupos de golpe (09/10/2026). */}
       {(arbol.length > 0 || (porAnyo && filtroAnyo)) && (
@@ -1706,7 +1776,7 @@ export default function DocumentosObjeto({ tabla, id, soloLectura = false, onDoc
               </select>
             </label>
           )}
-          <Button type="button" size="sm" variant="secondary" leftIcon={<ChevronsUpDown size={16} />} onClick={() => setPlegados(new Set())}>
+          <Button type="button" size="sm" variant="secondary" leftIcon={<ChevronsUpDown size={16} />} onClick={() => { setCarpetaVista(''); setPlegados(new Set()); }}>
             {t('expandir_todos', 'Expandir todos')}
           </Button>
           <Button type="button" size="sm" variant="secondary" leftIcon={<ChevronsDownUp size={16} />} onClick={() => setPlegados(new Set(bloques ? [...bloques.map((b) => `destino|${b.id}`), ...bloques.flatMap((b) => b.arbol.map((f) => `${b.id}|${f.g.codigo}`))] : arbol.map((f) => f.g.codigo)))}>
@@ -1842,6 +1912,10 @@ export default function DocumentosObjeto({ tabla, id, soloLectura = false, onDoc
             <Campo etiqueta={t('ejercicio', 'Ejercicio')}><input type="number" min="1990" max="2100" value={edicion.campos.ejercicio} onChange={(e) => setEdicion((s) => ({ ...s, campos: { ...s.campos, ejercicio: e.target.value } }))} className={CLASE_INPUT} /></Campo>
             <Campo etiqueta={t('sufijo', 'Sufijo (C1, Contrato 1…)')}><input maxLength={20} value={edicion.campos.sufijo} onChange={(e) => setEdicion((s) => ({ ...s, campos: { ...s.campos, sufijo: e.target.value } }))} className={CLASE_INPUT} /></Campo>
             <Campo etiqueta={t('fecha_caducidad', 'Caduca el')}><CampoFecha value={edicion.campos.fecha_caducidad} onChange={(e) => setEdicion((s) => ({ ...s, campos: { ...s.campos, fecha_caducidad: e.target.value } }))} className={CLASE_INPUT} /></Campo>
+            {/* Nº de póliza (23/12/2026): en los documentos de «Póliza de seguro»; con él, Conciliaciones enlaza las primas del banco. */}
+            {categoria(edicion.campos.categoria_id)?.codigo === 'SEGURO_HOGAR' && (
+              <Campo etiqueta={t('poliza_numero', 'Nº de póliza')}><input maxLength={40} value={edicion.campos.poliza_numero || ''} onChange={(e) => setEdicion((s) => ({ ...s, campos: { ...s.campos, poliza_numero: e.target.value } }))} className={`${CLASE_INPUT} font-mono`} /></Campo>
+            )}
             <div className="sm:col-span-2"><Campo etiqueta={t('descripcion', 'Descripción')}><input maxLength={500} value={edicion.campos.descripcion} onChange={(e) => setEdicion((s) => ({ ...s, campos: { ...s.campos, descripcion: e.target.value } }))} className={CLASE_INPUT} /></Campo></div>
           </div>
           {esVideoCat(edicion.campos.categoria_id) && listaAutorizaciones(edicion.campos.autorizaciones || [], (lista) => setEdicion((s) => ({ ...s, campos: { ...s.campos, autorizaciones: lista } })))}

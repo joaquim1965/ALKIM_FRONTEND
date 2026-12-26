@@ -42,6 +42,8 @@ import ControlPanelPrototype from "./pages/ControlPanelPrototype";
 import MockupUserView from "./pages/MockupUserView";
 import BancosPage from './pages/Conta/Bancos/BancosPage'; // Nueva página unificada (Gestión)
 import ConciliacionesPage from './pages/Tesoreria/ConciliacionesPage'; // Tesorería ▸ Conciliaciones (13/12/2026)
+import BeneficioAnualPage from './pages/Conta/BeneficioAnualPage'; // Contabilidad ▸ Beneficio anual (22/12/2026)
+import RecibosBancoPage from './pages/Tesoreria/RecibosBancoPage'; // Tesorería ▸ Recibos a descargar (23/12/2026)
 import GestionBancos from "./pages/Conta/Bancos/GestionBancos";
 import ExtractosPage from "./pages/Tesoreria/Extractos/ExtractosPage";
 import ExtractosLog from "./pages/Tesoreria/Extractos/ExtractosLog";
@@ -57,7 +59,7 @@ import EntidadesPage from "./pages/Gestion/EntidadesPage";
 import TercerosPage from "./pages/Gestion/TercerosPage";
 import CalendarioPage from "./pages/Gestion/CalendarioPage";
 import PropiedadesPage from "./pages/Cartera/PropiedadesPage";
-import RecibosPage from "./pages/Cartera/RecibosPage";
+import SuministrosPage from "./pages/Cartera/SuministrosPage";
 import ContratosPage from "./pages/Cartera/ContratosPage";
 import FirmasPage from "./pages/Cartera/FirmasPage"; // Cartera ▸ Firmas (19/12/2026)
 import FirmarPage from "./pages/FirmarPage"; // «Leer y firmar»: página pública del firmante
@@ -146,6 +148,15 @@ function AppContent() {
             element={
               <ProtectedRoute table="m_gastos">
                 <div className="p-8">Módulo de Gastos (Próximamente)</div>
+              </ProtectedRoute>
+            }
+          />
+          {/* Contabilidad ▸ Beneficio anual (22/12/2026): P&L por piso y año con lo conciliado. */}
+          <Route
+            path="/conta/beneficio"
+            element={
+              <ProtectedRoute table="ban_conciliation">
+                <BeneficioAnualPage />
               </ProtectedRoute>
             }
           />
@@ -278,12 +289,13 @@ function AppContent() {
               </ProtectedRoute>
             }
           />
-          {/* Cartera → Recibos (fase 1V, 01/10/2026) */}
+          {/* Cartera ▸ Recibos quitada (21/12/2026): los cobros se justifican con el banco (transferencia, art. 17.4 LAU) */}
+          {/* Cartera ▸ Suministros (21/12/2026) */}
           <Route
-            path="/cartera/recibos"
+            path="/cartera/suministros"
             element={
-              <ProtectedRoute table="co_document">
-                <RecibosPage />
+              <ProtectedRoute table="im_supply">
+                <SuministrosPage />
               </ProtectedRoute>
             }
           />
@@ -326,6 +338,15 @@ function AppContent() {
             element={
               <ProtectedRoute table="ban_transaction">
                 <MovimientosPage />
+              </ProtectedRoute>
+            }
+          />
+          {/* Tesorería ▸ Recibos a descargar (23/12/2026): recibos del banco de los movimientos marcados. */}
+          <Route
+            path="/tesoreria/recibos-banco"
+            element={
+              <ProtectedRoute table="ban_conciliation">
+                <RecibosBancoPage />
               </ProtectedRoute>
             }
           />

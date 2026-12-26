@@ -18,8 +18,7 @@
  */
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useParamUrl } from '../../hooks/useParamUrl';
-import { Link } from 'react-router-dom';
-import { Ban, Receipt, Pencil } from 'lucide-react';
+import { Ban, Pencil } from 'lucide-react';
 import Button from '../../components/UI/Button';
 import { apiFetch, authHeaders } from '../../services/api';
 import { useTmTr } from '../../contexts/TmTrContext';
@@ -396,7 +395,6 @@ export default function ContratosPestana({ propiedadId, propiedadNombre = '', es
           <tr key={c.id} className={claseFila(i)}>
             <td className={`${TD} whitespace-nowrap`}>
               {puedeEscribir && <BotonFila icono={<Pencil size={15} />} titulo={t('editar', 'Editar contrato')} onClick={() => editar(c)} />}
-              <Link to={`/cartera/recibos?contrato=${c.id}`} title={t('ver_recibos', 'Ver recibos')} aria-label={t('ver_recibos', 'Ver recibos')} className="inline-flex rounded-md p-1 transition-all hover:bg-surface-hover hover:text-on-surface-hover"><Receipt size={15} /></Link>
               {puedeEscribir && enCurso(c) && <BotonFila icono={<Ban size={15} />} titulo={`${t('finalizar', 'Finalizar')} ${queSeAlquila(c)}`} onClick={() => rescindir(c)} />}
             </td>
             {/* Recuadro verde si no está finalizado y rojo si lo está (colores del tema). Tres líneas: espacio, inicio y renta. */}

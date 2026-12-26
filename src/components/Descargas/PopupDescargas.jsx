@@ -280,6 +280,8 @@ const PopupDescargas = () => {
       </div>
 
       {!terminada && <p className="text-sm font-bold">{linea}</p>}
+      {/* Qué se hace dentro del banco (23/12/2026): p. ej. «Recibos: 2 de 7 descargados · IBI del 01/06/2026». */}
+      {!terminada && tanda.detalle && <p className="select-text text-sm">{tanda.detalle}</p>}
       {terminada && (
         <p className="text-sm font-bold">
           {t('resumen', '{ok} de {total} bien').replace('{ok}', tanda.resumen?.ok ?? 0).replace('{total}', tanda.resumen?.total ?? 0)}
@@ -342,7 +344,12 @@ const PopupDescargas = () => {
                   autoComplete="one-time-code"
                   value={codigo}
                   maxLength={12}
-                  onChange={(e) => { setCodigo(e.target.value.replace(/[^a-zA-Z0-9]/g, '').slice(0, 12)); if (error) setError(null); }}
+                  // ING: sus códigos van en mayúsculas; se convierten solas al escribir (25/12/2026, petición del usuario).
+                  onChange={(e) => {
+                    const limpio = e.target.value.replace(/[^a-zA-Z0-9]/g, '').slice(0, 12);
+                    setCodigo(/\bING\b/i.test(nombreBanco) ? limpio.toUpperCase() : limpio);
+                    if (error) setError(null);
+                  }}
                   className="ml-2 w-[9rem] rounded border border-border bg-input px-2 py-1.5 text-center text-lg tracking-[0.25em] text-on-surface1"
                 />
               </label>

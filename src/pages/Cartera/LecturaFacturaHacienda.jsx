@@ -43,7 +43,9 @@ const deLectura = (d = {}) => {
   return Object.fromEntries(Object.entries(r).filter(([, v]) => v != null && v !== ''));
 };
 
-export default function LecturaFacturaHacienda({ propiedadId, archivo, posicion = '', onCerrar, onGuardado }) {
+// `rutaBase` (22/12/2026): '/propiedades/<id>' (por defecto) o '/propiedades/entidad/<id>' para las facturas generales de una entidad.
+export default function LecturaFacturaHacienda({ propiedadId, rutaBase = null, archivo, posicion = '', onCerrar, onGuardado }) {
+  const base = rutaBase || `/propiedades/${propiedadId}`;
   const { t } = useTmTr('FacturaHacienda');
   const { t: td } = useTmTr('Documentos');
   // «Gastos de la hipoteca» (10/12/2026, petición del usuario): en vez de base, % IVA e IVA, el desglose de lo
@@ -96,7 +98,7 @@ export default function LecturaFacturaHacienda({ propiedadId, archivo, posicion 
   const leer = async (modo) => {
     setOcupado(modo); setError('');
     try {
-      const { data } = await pedir(`/propiedades/${propiedadId}/facturas/leer`, { method: 'POST', body: JSON.stringify({ archivo_id: archivo.id, modo }) });
+      const { data } = await pedir(`${base}/facturas/leer`, { method: 'POST', body: JSON.stringify({ archivo_id: archivo.id, modo }) });
       setLectura(data.lectura);
       setRepetida(data.repetida || '');
       setTitularCert(data.titular || null);
@@ -158,7 +160,7 @@ export default function LecturaFacturaHacienda({ propiedadId, archivo, posicion 
     try {
       const cuerpo = { ...v, tipo_hacienda: tipo, leido_por: lectura?.leido_por || null };
       for (const k of Object.keys(cuerpo)) if (cuerpo[k] === undefined) delete cuerpo[k];
-      await pedir(`/propiedades/${propiedadId}/facturas/${archivo.id}`, { method: 'PUT', body: JSON.stringify(cuerpo) });
+      await pedir(`${base}/facturas/${archivo.id}`, { method: 'PUT', body: JSON.stringify(cuerpo) });
       await onGuardado?.();
       onCerrar();
     } catch (e) { setError(e.message); }

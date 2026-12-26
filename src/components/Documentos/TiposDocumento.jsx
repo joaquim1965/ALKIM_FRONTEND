@@ -341,7 +341,7 @@ export default function TiposDocumento({ tabla, t, nombreCat, onCerrar, onCambio
    */
   const RAIZ_FACTURAS = 'FACTURAS_PERIODICAS';
   const conCasillaIrpf = (() => {
-    if (tabla !== 'im_property' || !form) return false;
+    if ((tabla !== 'im_property' && tabla !== 'm_company') || !form) return false;   // entidades: facturas generales (22/12/2026)
     const padre = form.padreId ? tipos.find((x) => String(x.id) === String(form.padreId)) : null;
     const propio = form.id ? tipos.find((x) => Number(x.id) === Number(form.id)) : null;
     const enFacturas = padre ? (padre.en_facturas || padre.codigo === RAIZ_FACTURAS) : Boolean(propio?.en_facturas);

@@ -900,6 +900,51 @@ function LineaParte({ x, madre, t, onGuardar, guardando }) {
   );
 }
 
+// NIF de los arrendatarios en pestañas (21/12/2026, petición del usuario): en vez de 18 filas (NIF y «de otro país»
+// de los arrendatarios 1 a 9), un solo bloque con una pestaña por arrendatario. Se ven las pestañas con NIF y, en
+// Datos, una más vacía para añadir el siguiente.
+const PARES_NIF = [['0091', '0092'], ['0094', '0095'], ['0097', '0098'], ['N4', 'P4'], ['N5', 'P5'], ['N6', 'P6'], ['N7', 'P7'], ['N8', 'P8'], ['N9', 'P9']];
+const CODIGOS_NIF = new Set(PARES_NIF.flat());
+function agruparNif(lista) {
+  const pares = PARES_NIF.map(([n, p], i) => ({ n: i + 1, nif: lista.find((c) => c.codigo === n), pais: lista.find((c) => c.codigo === p) }))
+    .filter((x) => x.nif || x.pais);
+  if (!pares.length) return lista;
+  const salida = [];
+  let puesto = false;
+  for (const c of lista) {
+    if (!CODIGOS_NIF.has(c.codigo)) { salida.push(c); continue; }
+    if (!puesto) { salida.push({ codigo: 'grupo-nif', grupoNif: true, pares }); puesto = true; }
+  }
+  return salida;
+}
+
+function PestanasNif({ g, t, render, soloConValor = false }) {
+  const tiene = (x) => String(x.nif?.valor ?? '').trim() !== '';
+  const ultimo = Math.max(0, ...g.pares.filter(tiene).map((x) => x.n));
+  const visibles = g.pares.filter((x) => x.n <= Math.max(1, soloConValor ? ultimo : ultimo + 1));
+  const [activa, setActiva] = useState(1);
+  const sel = visibles.find((x) => x.n === activa) || visibles[0];
+  const nombre = (x) => `${t('arrendatario', 'Arrendatario')} ${x.n}`;
+  return (
+    <div className="py-2">
+      <div role="tablist" aria-label={t('arrendatarios_nif', 'NIF de los arrendatarios')} className="flex flex-wrap gap-1 border-b-2 border-current">
+        {visibles.map((x) => {
+          const aviso = [x.nif, x.pais].some((c) => c && c.tipo === 'dato' && c.falta && !c.revisada);
+          const etiqueta = `${nombre(x)}${tiene(x) ? `: ${x.nif.valor}` : ''}`;
+          return (
+            <button key={x.n} type="button" role="tab" aria-selected={x.n === sel.n} onClick={() => setActiva(x.n)}
+              title={etiqueta} aria-label={etiqueta}
+              className={`-mb-0.5 border-2 px-3 py-1 text-xs font-black uppercase tracking-widest ${x.n === sel.n ? 'border-current border-b-transparent' : 'border-transparent hover:bg-surface-hover'}`}>
+              {aviso ? '⚠ ' : ''}{nombre(x)}{tiene(x) ? <Check size={13} className="ml-1 inline align-[-2px]" aria-hidden="true" /> : null}
+            </button>
+          );
+        })}
+      </div>
+      <div role="tabpanel" aria-label={nombre(sel)} className="border-2 border-t-0 border-current px-2">{[sel.nif, sel.pais].filter(Boolean).map((c) => render(c))}</div>
+    </div>
+  );
+}
+
 function CampoDato({ c, onGuardar, disabled }) {
   // Importes con punto de millares (7.033,86; 1.250.000,00) (08/12/2026, petición del usuario).
   const inicial = c.valor == null || c.valor === '' ? '' : (c.formato === 'importe' ? mostrar(c) : c.formato === 'pct' ? String(c.valor).replace('.', ',') : String(c.valor));
@@ -1131,7 +1176,7 @@ export default function IrpfInmueble({ piso, anio, vista, onAnio }) {
                     {sec.uso && <span className="ml-1 border border-current px-1 font-mono text-xs">{sec.uso}</span>}
                   </button>
                 )}
-                {!cerradas.has(sec.id) && datos.casillas.filter((c) => (sec.id === 'todo' || c.seccion === sec.id)).map((c) => (
+                {!cerradas.has(sec.id) && agruparNif(datos.casillas.filter((c) => (sec.id === 'todo' || c.seccion === sec.id))).map(function filaResultado(c) { if (c.grupoNif) return <PestanasNif key={c.codigo} g={c} t={t} render={filaResultado} soloConValor />; return (
               // Orden de la fila (05/12/2026, petición del usuario): botones · casilla · importe · descripción.
               <div key={c.codigo} className="py-1.5">
                 <div className="flex flex-wrap items-center gap-3">
@@ -1182,7 +1227,7 @@ export default function IrpfInmueble({ piso, anio, vista, onAnio }) {
                   </div>
                 )}
               </div>
-                ))}
+                ); })}
               </div>
             ))}
             {!datos.casillas.length && <p className="p-4 text-center text-sm font-bold">{(datos.avisos || [])[0]}</p>}
@@ -1287,7 +1332,7 @@ export default function IrpfInmueble({ piso, anio, vista, onAnio }) {
             {(datos.secciones || []).filter((sec) => sec.activa && datos.casillas.some((c) => c.seccion === sec.id)).map((sec) => (
               <div key={sec.id}>
                 <h3 className="mt-4 border-b-2 border-current py-2 text-sm font-black uppercase tracking-widest select-text">{sec.titulo}</h3>
-                {datos.casillas.filter((c) => c.seccion === sec.id).map((c) => (
+                {agruparNif(datos.casillas.filter((c) => c.seccion === sec.id)).map(function filaDato(c) { if (c.grupoNif) return <PestanasNif key={c.codigo} g={c} t={t} render={filaDato} />; return (
                   <div key={c.codigo} className={`border-b border-current/20 py-1.5 ${c.tipo === 'dato' ? (c.revisada ? 'border-l-4 border-l-success-border pl-2' : c.falta ? 'border-l-4 border-l-warning-border pl-2' : 'border-l-4 border-l-transparent pl-2') : 'border-l-4 border-l-transparent pl-2'}`}>
                   {/* Una sola línea (07/12/2026): casilla · concepto · valor · OK · «i» · automático/a mano */}
                   <div className="flex flex-nowrap items-center gap-3">
@@ -1384,7 +1429,7 @@ export default function IrpfInmueble({ piso, anio, vista, onAnio }) {
                     <p className="mt-0.5 pl-[6rem] text-xs font-bold select-text">{t('revisada_otro', 'Se dio por bueno con otro valor ({v}): vuelve a repasarla.').replace('{v}', c.revisada_antes || '—')}</p>
                   )}
                   </div>
-                ))}
+                ); })}
               </div>
             ))}
           </div>

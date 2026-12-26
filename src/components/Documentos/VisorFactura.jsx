@@ -15,7 +15,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { importeATexto, textoAImporte } from '../../utils/format';
 import { createPortal } from 'react-dom';
 import { useTituloConRastro } from '../../contexts/RastroFicha';
-import { X, Download, ScanText, FileText, Check } from 'lucide-react';
+import { X, Download, ScanText, FileText, Check, FolderInput, ArrowLeftRight } from 'lucide-react';
 import Button from '../UI/Button';
 import CampoFecha from '../UI/CampoFecha';
 import { VistaOffice, esOffice } from './VisorOffice';
@@ -24,6 +24,9 @@ import { useTmTr } from '../../contexts/TmTrContext';
 import { MICRO, CLASE_INPUT, AvisoError } from '../UI/TemaPagina';
 import CampoCasillaIrpf from './CampoCasillaIrpf';
 import Confirmar from './Confirmar';
+import ExploradorDocumentos from './ExploradorDocumentos';
+import { useLadosCambiados } from '../../hooks/useLadosCambiados';
+import { useStore } from '../../hooks/useStore';
 
 // Nombre del archivo sin la extensión (28/10/2026): se edita aquí; la extensión no.
 const sinExt = (n) => String(n || '').replace(/\.[^.]+$/, '');
@@ -76,6 +79,37 @@ export default function VisorFactura({ archivo, propiedadId, tiposHacienda = [],
   const [forzar, setForzar] = useState(false);
   const [titulo, setTitulo] = useState(archivo.nombre_original);   // cambia si se renombra
   const tituloConRastro = useTituloConRastro(titulo);   // propiedad › pestaña › nombre (01/12/2026)
+  // Intercambiar datos y documento de lado (24/12/2026, petición del usuario): se recuerda por usuario.
+  const [cambiados, alternarLados] = useLadosCambiados('visor-factura');
+  // Asistente (24/12/2026): con el visor abierto, «este documento» es este.
+  const setFilaAsistente = useStore((x) => x.setFilaAsistente);
+  useEffect(() => {
+    const antes = useStore.getState().filaAsistente;   // al cerrar, vuelve la fila de la pantalla de debajo
+    setFilaAsistente({ tipo: 'documento', id: archivo.id, texto: `Documento ${archivo.nombre_original || ''} (archivo_id ${archivo.id})` });
+    return () => setFilaAsistente(antes);
+  }, [archivo.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  // «Mover» a otro piso o entidad (24/12/2026, petición del usuario): explorador → aviso → mover.
+  const [moviendo, setMoviendo] = useState(null);   // null | { paso: 'elegir' } | { paso: 'confirmar', destino, aviso } | { paso: 'hecho', texto }
+  const origen = String(propiedadId || '').startsWith('entidad/') ? { tabla: 'm_company', id: Number(String(propiedadId).split('/')[1]) } : { tabla: 'im_property', id: Number(propiedadId) };
+  const elegirDestino = async (destino) => {
+    try {
+      const r = await apiFetch(`/files/${archivo.id}/mover?tabla=${destino.tabla}&objeto_id=${destino.id}`, { headers: authHeaders() });
+      const aviso = await r.json().catch(() => ({}));
+      if (!r.ok || aviso.success === false) throw new Error(aviso.message || `Error ${r.status}`);
+      setMoviendo({ paso: 'confirmar', destino, aviso });
+    } catch (e) { setError(e.message); setMoviendo(null); }
+  };
+  const moverYa = async () => {
+    const { destino } = moviendo;
+    try {
+      const r = await apiFetch(`/files/${archivo.id}/mover`, { method: 'POST', headers: { ...authHeaders(), 'Content-Type': 'application/json' },
+        body: JSON.stringify({ tabla: destino.tabla, objeto_id: destino.id, categoria_id: destino.carpeta }) });
+      const b = await r.json().catch(() => ({}));
+      if (!r.ok || b.success === false) throw new Error(b.message || `Error ${r.status}`);
+      setMoviendo(null);
+      onCerrar();   // la lista de donde estaba se vuelve a cargar al cerrar
+    } catch (e) { setError(e.message); setMoviendo(null); }
+  };
 
   const cambiado = Boolean(form && original && Object.keys(VACIO).some((k) => String(form[k] ?? '') !== String(original[k] ?? '')));
 
@@ -197,8 +231,10 @@ export default function VisorFactura({ archivo, propiedadId, tiposHacienda = [],
         <button type="button" onClick={pedirCierre} title={`${td('cerrar', 'Cerrar')} (Esc)`} aria-label={td('cerrar', 'Cerrar')}
           className="grid h-12 w-12 shrink-0 place-items-center rounded-full border-2 border-border bg-surface1 text-on-surface1 transition-colors hover:bg-surface-hover hover:text-on-surface-hover"><X size={24} /></button>
         <span className="min-w-0 flex-1 truncate text-lg font-black">{tituloConRastro}</span>
+        <button type="button" onClick={alternarLados} title={td('cambiar_lados', 'Intercambiar los lados')} aria-label={td('cambiar_lados', 'Intercambiar los lados')}
+          className="grid h-10 w-10 shrink-0 place-items-center rounded-full border-2 border-border bg-surface1 text-on-surface1 transition-colors hover:bg-surface-hover hover:text-on-surface-hover"><ArrowLeftRight size={20} /></button>
       </div>
-      <div className="flex min-h-0 flex-1 flex-col gap-3 p-3 md:flex-row">
+      <div className={`flex min-h-0 flex-1 flex-col gap-3 p-3 ${cambiados ? 'md:flex-row-reverse' : 'md:flex-row'}`}>
         {/* Izquierda: los datos, editables */}
         <aside className="custom-scrollbar w-full shrink-0 space-y-3 overflow-y-auto rounded-2xl border border-border bg-surface1 p-4 text-on-surface1 md:w-96">
           {/* X arriba a la derecha del recuadro de datos (04/11/2026, petición del usuario): cierra la
@@ -276,6 +312,8 @@ export default function VisorFactura({ archivo, propiedadId, tiposHacienda = [],
             <div className="flex flex-col gap-2 pt-1">
               {!soloLectura && <Button type="button" leftIcon={<Check size={16} />} loading={guardando} disabled={!cambiado || guardando} onClick={() => guardar()}>{t('fh_guardar', 'Guardar')}</Button>}
               {onDatos && !soloLectura && <Button type="button" variant="secondary" leftIcon={<ScanText size={16} />} onClick={() => onDatos(archivo)}>{t('fh_leer_otra_vez', 'Leer datos (PDF / IA)')}</Button>}
+              {/* «Mover» a otro piso o entidad, encima de Descargar y en gris (24/12/2026, petición del usuario). */}
+              {!soloLectura && <Button type="button" variant="secondary" leftIcon={<FolderInput size={16} />} onClick={() => setMoviendo({ paso: 'elegir' })}>{td('mover', 'Mover')}</Button>}
               <Button type="button" variant="secondary" leftIcon={<Download size={16} />} onClick={() => onDescargar(archivo)}>{td('descargar', 'Descargar')}</Button>
             </div>
           </>)}
@@ -283,6 +321,35 @@ export default function VisorFactura({ archivo, propiedadId, tiposHacienda = [],
         {/* Centro: la factura */}
         <div className="flex min-h-[50vh] min-w-0 flex-1 items-center justify-center">{centro}</div>
       </div>
+      {moviendo && (
+        <div className="fixed inset-0 z-[80] grid place-items-center bg-modal-backdrop p-4" role="dialog" aria-modal="true" aria-label={td('mover', 'Mover')}>
+          <div className="custom-scrollbar max-h-[90vh] w-full max-w-xl space-y-3 overflow-y-auto rounded-2xl border border-white bg-surface1 p-4 text-on-surface1">
+            <div className="flex items-center justify-between gap-2">
+              <p className="select-text text-lg font-black">{td('mover_titulo', 'Mover «{n}» a…').replace('{n}', archivo.nombre_original || '')}</p>
+              <button type="button" onClick={() => setMoviendo(null)} aria-label={td('cerrar', 'Cerrar')} title={td('cerrar', 'Cerrar')}
+                className="grid h-9 w-9 place-items-center rounded-full border-2 border-border hover:bg-surface-hover"><X size={18} /></button>
+            </div>
+            {moviendo.paso === 'elegir' && (
+              <ExploradorDocumentos t={td} inicio={{ tabla: origen.tabla, id: origen.id, carpeta: archivo.categoria_id }} onCarpeta={elegirDestino}
+                textoCarpeta={td('mover_aqui', 'Mover aquí: {c}')} />
+            )}
+            {moviendo.paso === 'confirmar' && (
+              <div className="space-y-3">
+                <p className="select-text">{td('mover_a', 'Se moverá a: {r}').replace('{r}', moviendo.destino.ruta)}</p>
+                {moviendo.aviso?.conciliado && <p className="select-text text-sm">{td('mover_conciliado', 'Está conciliado con el banco: la conciliación sigue enlazada.')}</p>}
+                {moviendo.aviso?.presentadas?.length > 0 && (
+                  <p className="select-text font-bold">⚠ {td('mover_presentada', 'Ya está guardada como presentada la declaración de {l}. Si después se vuelve a hacer la declaración de ese año, quedará incoherente con la presentada.')
+                    .replace('{l}', moviendo.aviso.presentadas.map((x) => `${x.piso} ${x.anio}`).join(', '))}</p>
+                )}
+                <div className="flex gap-2">
+                  <Button type="button" onClick={moverYa}>{td('mover_confirmar', 'Mover')}</Button>
+                  <Button type="button" variant="secondary" onClick={() => setMoviendo({ paso: 'elegir' })}>{td('elegir_otra', 'Elegir otra carpeta')}</Button>
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
       {preguntar && (
         <Confirmar t={t} texto={t('fh_guardar_cambios', 'Se han modificado datos del documento. ¿Guardar cambios?')}
           onAceptar={async () => { setPreguntar(false); if (await guardar()) onCerrar(); }}
