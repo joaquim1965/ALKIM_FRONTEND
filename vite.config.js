@@ -106,7 +106,8 @@ export default defineConfig(({ mode, command }) => {
     },
     optimizeDeps: {
       exclude: ['lucide-react'], // Exclusión de dependencias específicas
-      esbuildOptions: { target: 'es2022' },
+      // Vite 8 (27/12/2026) ya no usa esbuild para las dependencias: quitado esbuildOptions { target: 'es2022' }
+      // (el objetivo por defecto de Vite 8 ya es más moderno).
     },
   };
 });
