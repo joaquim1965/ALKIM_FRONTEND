@@ -13,10 +13,8 @@ const supportedLanguages = ['en', 'es', 'fr', 'ca'];
 const THEME_MAP = {
   1: 'light',
   2: 'dark',
-  3: 'high-contrast',
-  '1': 'light',
-  '2': 'dark',
-  '3': 'high-contrast'
+  3: 'high-contrast'
+  // Las claves de un objeto siempre son texto: THEME_MAP['2'] ya funciona (27/12/2026).
 };
 
 const getInitialTheme = () => {
