@@ -3,7 +3,7 @@
  *
  * La cuenta de resultados de un piso (o de todos) en un año con lo conciliado con el banco: ingresos, gastos
  * deducibles, gastos no deducibles y beneficio, con cada línea desplegable hasta el cobro o la factura (PDF y
- * conciliación). Siempre por año fiscal (22/12/2026, petición del usuario). Columnas: importe, % de los ingresos, el año anterior y la variación. Debajo: lo que no es gasto ni
+ * conciliación). Siempre por año fiscal (22/12/2026, petición del usuario). Columnas: importe, % VAR (variación respecto al año anterior, 28/12/2026; antes % de los ingresos), el año anterior y la variación. Debajo: lo que no es gasto ni
  * ingreso (capital del préstamo, fianzas, inversiones…), el resumen con el capital amortizado, la comparación con el
  * rendimiento del IRPF y lo que falta por conciliar. Cálculo: BACKEND services/beneficioAnual.js.
  * Textos: s_dictionary, contexto «Beneficio» (migración 2026.12.22c).
@@ -15,7 +15,7 @@ import { Spinner } from '../../components/UI';
 import { CabeceraPagina, Panel, Campo, AvisoError, Ayuda, TablaTema, claseFila, BotonFila, Rotulo } from '../../components/UI/TemaPagina';
 import { apiFetch, authHeaders } from '../../services/api';
 import { useTmTr } from '../../contexts/TmTrContext';
-import { formatImporte, formatFechaCorta, formatPorcentaje } from '../../utils/format';
+import { formatImporte, formatFechaCorta, formatPorcentaje, formatSaldo } from '../../utils/format';
 import { ventanaTrasError } from '../../utils/avisoVentana';
 
 const pedir = async (ruta, opciones = {}) => {
@@ -31,10 +31,24 @@ const anyoActual = new Date().getFullYear();
 const ORDEN = ['ingresos', 'deducibles', 'no_deducibles', 'generales'];   // «generales» en su fila (24/12/2026)
 
 /** Celda de importe: siempre a la derecha, con fuente de números. Vacía si no hay importe. */
-const Importe = ({ valor, negrita = false }) => (
-  <td className={`whitespace-nowrap px-2 py-1.5 text-right font-mono ${negrita ? 'font-black' : ''}`}>{valor == null ? '' : formatImporte(valor)}</td>
+// entero (28/12/2026, petición del usuario): totales por año y variación sin decimales, redondeados («13.151€»).
+const Importe = ({ valor, negrita = false, entero = false }) => (
+  <td className={`whitespace-nowrap px-2 py-1.5 text-right font-mono ${negrita ? 'font-black' : ''}`}>
+    {valor == null ? '' : entero ? formatSaldo(Math.round(Number(valor)) || 0) : formatImporte(valor)}
+  </td>
 );
 
+// % VAR (28/12/2026, petición del usuario): cuánto ha cambiado la fila respecto al año anterior, por su tamaño
+// (gastos subiendo = +). Sin año anterior (0), nada. Con signo + delante si sube.
+const PCT_DIVIDENDO = { MR: { DIVIDENDO_DANI: 6, DIVIDENDO_SOCIOS: 94 } };
+const UN_DECIMAL = new Intl.NumberFormat('es-ES', { minimumFractionDigits: 1, maximumFractionDigits: 1, useGrouping: 'always' });
+const pctVar = (actual, anterior) => {
+  const a = Math.abs(Number(anterior) || 0);
+  if (a < 0.005 || actual == null) return '';
+  const v = Math.round(((Math.abs(Number(actual)) - a) / a) * 1000) / 10;
+  // Siempre un decimal (28/12/2026, petición del usuario): «+12,0 %», no «+12 %».
+  return `${v > 0 ? '+' : ''}${UN_DECIMAL.format(v)} %`;
+};
 const pct = (valor, base) => (base > 0 && valor != null ? formatPorcentaje(Math.round((Math.abs(valor) / base) * 1000) / 10) : '');
 
 /**
@@ -148,7 +162,14 @@ export default function BeneficioAnualPage() {
   const alternar = (ruta) => setAbiertos((s) => { const n = new Set(s); if (n.has(ruta)) n.delete(ruta); else n.add(ruta); return n; });
   const anio = Number(filtro.anio);
   const anios = useMemo(() => [...new Set([...opciones.anios, anyoActual])].sort((a, b) => b - a), [opciones.anios]);
-  const nombreDe = (n) => (n.nombres?.[idioma] || n.nombre || t(n.clave, n.clave));
+  // Reparto de los dividendos por acuerdo privado (28/12/2026, petición del usuario; está en las notas del piso MR:
+  // Daniel 6 % no oficial, Alex y Kimi 47 % cada uno). Solo con ese piso elegido: en los demás los socios son el 100 %.
+  const codigoPiso = opciones.propiedades.find((x) => String(x.id) === String(filtro.propiedad))?.codigo;
+  const pctDividendo = PCT_DIVIDENDO[codigoPiso] || {};
+  const nombreDe = (n) => {
+    const nombre = n.nombres?.[idioma] || n.nombre || t(n.clave, n.clave);
+    return pctDividendo[n.clave] != null ? `${nombre} ${pctDividendo[n.clave]}%` : nombre;
+  };
   const base = datos?.resumen?.ingresos || 0;
 
   // Todas las rutas desplegables, para «Desplegar todo».
@@ -201,10 +222,10 @@ export default function BeneficioAnualPage() {
             )}
           </div>
         </td>
-        <Importe valor={n.total} negrita={nivel === 0} />
-        <td className="whitespace-nowrap px-2 py-1.5 text-right font-mono">{pct(n.total, base)}</td>
-        {conAnterior && <Importe valor={n.anterior} />}
-        {conAnterior && <Importe valor={n.anterior == null ? null : Math.round((n.total - n.anterior) * 100) / 100} />}
+        <Importe valor={n.total} negrita={nivel === 0} entero />
+        <td className="whitespace-nowrap px-2 py-1.5 text-right font-mono">{conAnterior ? pctVar(n.total, n.anterior) : ''}</td>
+        {conAnterior && <Importe valor={n.anterior} entero />}
+        {conAnterior && <Importe valor={n.anterior == null ? null : Math.round((n.total - n.anterior) * 100) / 100} entero />}
       </tr>
     );
     if (!abierto) return filas;
@@ -235,7 +256,7 @@ export default function BeneficioAnualPage() {
 
   const columnas = [
     { texto: t('col_concepto', 'Concepto') }, { texto: `${t('col_importe', 'Importe')} ${anio}`, derecha: true },
-    { texto: t('col_pct', '% ingresos'), derecha: true }, { texto: String(anio - 1), derecha: true }, { texto: t('col_variacion', 'Variación'), derecha: true },
+    { texto: t('col_pct_var', '% VAR'), derecha: true }, { texto: String(anio - 1), derecha: true }, { texto: t('col_variacion', 'Variación'), derecha: true },
   ];
 
   const filasResultado = () => {
@@ -246,10 +267,10 @@ export default function BeneficioAnualPage() {
     filas.push(
       <tr key="beneficio" className="border-t-4 border-double border-border bg-table-header text-on-table-header">
         <td className="select-text px-2 py-2 text-base font-black uppercase tracking-wide">{t('beneficio', 'Beneficio')}</td>
-        <Importe valor={r.beneficio} negrita />
-        <td className="whitespace-nowrap px-2 py-2 text-right font-mono font-black">{r.pct == null ? '' : formatPorcentaje(r.pct)}</td>
-        <Importe valor={r.anterior.beneficio} negrita />
-        <Importe valor={Math.round((r.beneficio - r.anterior.beneficio) * 100) / 100} negrita />
+        <Importe valor={r.beneficio} negrita entero />
+        <td className="whitespace-nowrap px-2 py-2 text-right font-mono font-black">{pctVar(r.beneficio, r.anterior.beneficio)}</td>
+        <Importe valor={r.anterior.beneficio} negrita entero />
+        <Importe valor={Math.round((r.beneficio - r.anterior.beneficio) * 100) / 100} negrita entero />
       </tr>
     );
     // Dividendos a los socios (23/12/2026, petición del usuario): debajo del beneficio, solo para verlos; no lo cambian.
@@ -329,7 +350,7 @@ export default function BeneficioAnualPage() {
                 <p>{t('info_otros', 'Gastos sueltos conciliados a mano: con «Gasto del año» marcado restan en el beneficio; sin marcar son solo una nota. Su casilla IRPF dice si además van a la renta.')}</p>
               </div>
             )}
-            <TablaTema ajustada compacta columnas={[{ texto: '' }, { texto: String(anio), derecha: true }, { texto: String(anio - 1), derecha: true }]}>
+            <TablaTema ajustada compacta columnas={[{ texto: '' }, { texto: String(anio), derecha: true }, { texto: t('col_pct_var', '% VAR'), derecha: true }, { texto: String(anio - 1), derecha: true }]}>
               {[
                 ['ingresos', r.ingresos, r.anterior.ingresos],
                 ['gastos_deducibles', r.deducibles, r.anterior.deducibles],
@@ -356,8 +377,9 @@ export default function BeneficioAnualPage() {
                       <span className="block text-xs font-bold">{t('capital_cuadro', 'Según el cuadro de amortización: {i}').replace('{i}', formatImporte(r.capital_cuadro))}</span>
                     )}
                   </td>
-                  <Importe valor={v} negrita={clave === 'beneficio'} />
-                  <Importe valor={va} />
+                  <Importe valor={v} negrita={clave === 'beneficio'} entero />
+                  <td className={`whitespace-nowrap px-2 py-1.5 text-right font-mono ${clave === 'beneficio' ? 'font-black' : ''}`}>{pctVar(v, va)}</td>
+                  <Importe valor={va} entero />
                 </tr>
               ))}
             </TablaTema>

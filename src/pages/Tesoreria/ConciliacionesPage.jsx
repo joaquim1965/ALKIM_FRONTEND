@@ -131,6 +131,42 @@ function Semaforo({ puntos, t }) {
   );
 }
 
+/**
+ * Marca de una propuesta de factura (28/12/2026, petición del usuario; la calcula nivelEncaje en el backend):
+ * estrella verde = todo coincide; círculo verde = importe y empresa (o NIF) a menos de 30 días; amarillo = lo mismo a
+ * 30 días o más; rojo = el resto. El lector de pantalla lee el nombre.
+ */
+function MarcaEncaje({ nivel, t }) {
+  const texto = t(`marca_${nivel}`, { estrella: 'Coincide todo', verde: 'Importe y empresa, menos de 30 días', amarillo: 'Importe y empresa, 30 días o más', rojo: 'Coincide poco' }[nivel] || '');
+  if (nivel === 'estrella') {
+    return (
+      <span className="inline-flex items-center align-middle" title={texto}>
+        <Star size={14} strokeWidth={2} fill="var(--color-success-border)" color="var(--color-success-border)" aria-hidden="true" />
+        <span className="sr-only">{texto}</span>
+      </span>
+    );
+  }
+  const color = { verde: 'bg-success-border', amarillo: 'bg-warning-border' }[nivel] || 'bg-destructive-border';
+  return (
+    <span className="inline-flex items-center align-middle" title={texto}>
+      <span aria-hidden="true" className={`inline-block h-3 w-3 shrink-0 rounded-full border border-white ${color}`} />
+      <span className="sr-only">{texto}</span>
+    </span>
+  );
+}
+
+/** Propuesta de factura en tres líneas, sin negrita (28/12/2026, petición del usuario): fecha  marca  importe / empresa / nota.
+ * Entre fecha e importe, solo espacio: un guion se confundiría con el signo del importe. */
+function PropuestaFactura({ p, t }) {
+  return (
+    <span className="flex flex-col font-normal">
+      <span>{formatFechaCorta(p.fecha_factura)}<span className="mx-2"><MarcaEncaje nivel={p.nivel || 'rojo'} t={t} /></span><span className="font-mono">{formatImporte(p.importe)}</span></span>
+      <span>{p.emisor_nombre}{p.numero_factura ? ` · ${p.numero_factura}` : ''}</span>
+      <span>{p.motivos.join(', ')}</span>
+    </span>
+  );
+}
+
 /** Clases de la fila según si es ingreso o gasto y cuánto está conciliado. */
 function claseFila(m, elegida) {
   const ingreso = Number(m.importe) > 0;
@@ -875,14 +911,19 @@ function Fila({ m, t, nombreDe, propuesta, elegida, abierta, verCuenta, conColum
           {p.hecha ? (
             <span className="font-bold">✓ {textoPropuesta(p.mejor, t, nombreDe)}</span>
           ) : !abierta ? (
-            <span className="whitespace-nowrap"><Semaforo puntos={p.mejor.puntos} t={t} /> {p.segura ? '★ ' : ''}{p.mejor.contrato_codigo || p.mejor.emisor_nombre}</span>
+            p.mejor.factura_id ? <PropuestaFactura p={p.mejor} t={t} />
+              : <span className="whitespace-nowrap"><Semaforo puntos={p.mejor.puntos} t={t} /> {p.segura ? '★ ' : ''}{p.mejor.contrato_codigo || p.mejor.emisor_nombre}</span>
           ) : (
             <div className="flex flex-col gap-1">
-              <span className="font-bold">{p.segura ? '★ ' : ''}{textoPropuesta(p.mejor, t, nombreDe)}</span>
-              <span>
-                <span className="font-mono">{formatImporte(p.mejor.importe)}</span>
-                {' '}<Semaforo puntos={p.mejor.puntos} t={t} /> {p.mejor.motivos.join(', ')}
-              </span>
+              {p.mejor.factura_id ? <PropuestaFactura p={p.mejor} t={t} /> : (
+                <>
+                  <span>{p.segura ? '★ ' : ''}{textoPropuesta(p.mejor, t, nombreDe)}</span>
+                  <span>
+                    <span className="font-mono">{formatImporte(p.mejor.importe)}</span>
+                    {' '}<Semaforo puntos={p.mejor.puntos} t={t} /> {p.mejor.motivos.join(', ')}
+                  </span>
+                </>
+              )}
               <span>
                 <Button size="xs" variant="primary" disabled={trabajando}
                   onClick={async (e) => { e.stopPropagation(); setTrabajando(true); await onConciliar(m, p); setTrabajando(false); }}>
@@ -1118,7 +1159,7 @@ function Panel({ id, version, t, alCambiar, alBc, alImputar, conceptos, idioma, 
                         {/* 24/12/2026 (petición del usuario): también los ingresos sueltos (p. ej. lo que paga la vendedora
                             por la aluminosis, que compensa la comunidad: suma en el beneficio y resta en la casilla 0109). */}
                         {!c.factura_id && !c.contrato_id && (c.tipo === 'GASTO' ? conEfecto(c.concepto_codigo) : conEfectoIngreso(c.concepto_codigo)) && (
-                          <EfectoGasto t={t} ingreso={c.tipo !== 'GASTO'}
+                          <EfectoGasto t={t} ingreso={c.tipo !== 'GASTO'} abono={c.concepto_codigo === 'ABONO_GASTO'}
                             valor={c.efecto_beneficio ? { efecto: c.efecto_beneficio, casilla: c.casilla_irpf || '' }
                               : { efecto: c.concepto_efecto_beneficio || 'BENEFICIO', casilla: c.concepto_efecto_beneficio === 'BENEFICIO_RENTA' ? (c.concepto_casilla || '') : '' }}
                             onChange={(v) => cambiarEfecto(c.id, v)} />
@@ -1186,14 +1227,18 @@ function Panel({ id, version, t, alCambiar, alBc, alImputar, conceptos, idioma, 
               <li key={`${p.contrato_id || p.factura_id || p.concepto}-${p.periodo || ''}-${p.entrada ? 'E' : ''}`} className="rounded-lg border border-border p-2">
                 <div className="flex items-start justify-between gap-2">
                   <div className="select-text text-sm">
-                    <p className="font-bold">
-                      {i === 0 && datos.segura ? '★ ' : ''}
-                      {textoPropuesta(p, t, nombreDe)}
-                    </p>
-                    <p>
-                      <span className="font-mono">{formatImporte(p.importe)}</span>
-                      {' '}<Semaforo puntos={p.puntos} t={t} /> {p.motivos.join(', ')}
-                    </p>
+                    {p.factura_id ? <PropuestaFactura p={p} t={t} /> : (
+                      <>
+                        <p>
+                          {i === 0 && datos.segura ? '★ ' : ''}
+                          {textoPropuesta(p, t, nombreDe)}
+                        </p>
+                        <p>
+                          <span className="font-mono">{formatImporte(p.importe)}</span>
+                          {' '}<Semaforo puntos={p.puntos} t={t} /> {p.motivos.join(', ')}
+                        </p>
+                      </>
+                    )}
                   </div>
                   <Button size="xs" variant="primary" onClick={() => conciliar({ ...p, origen: 'PROPUESTA', puntuacion: p.puntos })}>
                     {t('conciliar', 'Conciliar')}
@@ -1237,7 +1282,8 @@ function efectoDelConcepto(k) {
  * «Gasto del año» y «Casilla IRPF» (23/12/2026, petición del usuario). Marcado = resta en el beneficio del año; sin
  * marcar = solo una nota informativa (y sin casilla). La casilla, si va a la renta. `valor` = { efecto, casilla }.
  */
-function EfectoGasto({ t, valor, onChange, disabled = false, ingreso = false }) {
+// abono (28/12/2026): «Abono de gasto», un ingreso que resta del gasto (p. ej. una factura del agua anulada).
+function EfectoGasto({ t, valor, onChange, disabled = false, ingreso = false, abono = false }) {
   const gasto = valor.efecto !== 'NADA';
   const casilla = valor.efecto === 'BENEFICIO_RENTA' ? valor.casilla : '';
   const poner = (g, c) => onChange(!g ? { efecto: 'NADA', casilla: '' } : c ? { efecto: 'BENEFICIO_RENTA', casilla: c } : { efecto: 'BENEFICIO', casilla: '' });
@@ -1248,7 +1294,7 @@ function EfectoGasto({ t, valor, onChange, disabled = false, ingreso = false }) 
     <div className="flex min-w-0 max-w-full flex-col gap-1" onClick={(e) => e.stopPropagation()}>
       <label className="flex items-center gap-2 text-sm font-bold">
         <input type="checkbox" className="h-4 w-4" checked={gasto} disabled={disabled} onChange={(e) => poner(e.target.checked, casilla)} />
-        <span className="select-text">{ingreso ? t('ingreso_del_anio', 'Ingreso del año (suma en el beneficio)') : t('gasto_del_anio', 'Gasto del año (resta en el beneficio)')}</span>
+        <span className="select-text">{abono ? t('abono_del_anio', 'Abono del año (resta del gasto en el beneficio)') : ingreso ? t('ingreso_del_anio', 'Ingreso del año (suma en el beneficio)') : t('gasto_del_anio', 'Gasto del año (resta en el beneficio)')}</span>
       </label>
       {gasto ? (
         <label className="flex min-w-0 max-w-full items-center gap-2">
@@ -1529,7 +1575,7 @@ function AManoIngreso({ m, t, conciliar, conceptos, idioma, alNuevoConcepto }) {
         <span className="select-text text-xs font-bold">{t('notas', 'Notas')}</span>
         <input className="input-base" name="notas" value={sel.notas} onChange={cambiar} maxLength={255} />
       </label>
-      {conEfectoIng && <EfectoGasto t={t} ingreso valor={efectoIng} onChange={setEfectoIng} />}
+      {conEfectoIng && <EfectoGasto t={t} ingreso abono={sel.concepto === 'ABONO_GASTO'} valor={efectoIng} onChange={setEfectoIng} />}
       {esReserva && (
         <div className="flex flex-col gap-1">
           <SiNo t={t} titulo={t('suma_ingresos', 'Sumar a ingresos de alquiler')} valor={sel.suma} onChange={(v) => setSel((x) => ({ ...x, suma: v }))} />
