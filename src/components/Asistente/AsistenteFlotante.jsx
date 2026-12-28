@@ -76,6 +76,9 @@ function Texto({ texto }) {
 export default function AsistenteFlotante() {
   const { t } = useTmTr('Asistente');
   const user = useStore((s) => s.user);
+  // 28/12/2026: Clip solo con la sesión iniciada. El usuario se guarda en el navegador y seguía
+  // ahí en la pantalla de login (sesión caducada o cerrada), así que no basta con mirar `user`.
+  const autenticado = useStore((s) => s.isAuthenticated);
   const fila = useStore((s) => s.filaAsistente);
   const setFila = useStore((s) => s.setFilaAsistente);
   const idioma = useStore((s) => s.language);
@@ -251,7 +254,8 @@ export default function AsistenteFlotante() {
   };
   const valor = (v) => (v === null || v === undefined || v === '' ? '∅' : String(v).length > 80 ? `${String(v).slice(0, 80)}…` : String(v));
 
-  if (!registrado) return null;
+  const pantallaPublica = /^\/(login|register|forgot-password|reset-password|verify-email|verify-phone)(\/|$)/.test(pathname);
+  if (!registrado || !autenticado || pantallaPublica) return null;
   return (
     <>
       {!abierto && (
