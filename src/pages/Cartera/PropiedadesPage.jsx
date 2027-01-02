@@ -33,6 +33,7 @@ import ContratosPestana from './ContratosPestana';
 import ComunicacionesPestana from './ComunicacionesPestana';
 import GarantiasPestana from './GarantiasPestana';
 import ClavesPestana from './ClavesPestana';
+import ComunidadPestana from './ComunidadPestana';
 import GaleriaMultimedia, { GRUPO_MULTIMEDIA } from '../../components/Documentos/GaleriaMultimedia';
 import { ordenArbol, subarbol } from '../../components/Documentos/ordenTipos';
 import CompraPestana from './CompraPestana';
@@ -92,6 +93,8 @@ export default function PropiedadesPage() {
   const puedeGarantias = puede('im_equipment', 'Write');
   const veClaves = puede('im_property_key', 'Read');       // Claves (30/10/2026)
   const puedeClaves = puede('im_property_key', 'Write');
+  const veComunidad = puede('im_community_charge', 'Read');   // Cuotas y derramas (29/12/2026)
+  const puedeComunidad = puede('im_community_charge', 'Write');
 
   const [propiedades, setPropiedades] = useState([]);
   const [tipos, setTipos] = useState({ propiedad: [], espacio: [] });
@@ -634,6 +637,8 @@ export default function PropiedadesPage() {
             // Pestañas Mejoras y Garantías quitadas (15/12/2026, petición del usuario). Copia: _to_delete/2026-12-15.
             ...(veTitulares ? [{ id: 'titulares', etiqueta: t('pestana_titulares', 'Titulares'), requiereGuardado: true, ayudaDesactivada: t('guarda_primero', 'Guarda primero la propiedad'), contenido: ficha.id && <TitularesPestana propiedadId={ficha.id} puedeEscribir={puedeTitulares && !Number(ficha.datos?.es_de_tercero)} onCambio={cargar} /> }] : []),
             ...(vePrestamos ? [{ id: 'prestamos', etiqueta: t('pestana_prestamos', 'Préstamos'), requiereGuardado: true, ayudaDesactivada: t('guarda_primero', 'Guarda primero la propiedad'), contenido: ficha.id && <PrestamosPestana propiedadId={ficha.id} version={versionPrestamos} puedeEscribir={puedePrestamos} /> }] : []),
+            // Cuotas y derramas de comunidad con sus plazos (29/12/2026, petición del usuario).
+            ...(veComunidad ? [{ id: 'comunidad', etiqueta: t('pestana_comunidad', 'Comunidad'), requiereGuardado: true, ayudaDesactivada: t('guarda_primero', 'Guarda primero la propiedad'), contenido: ficha.id && <ComunidadPestana propiedadId={ficha.id} puedeEscribir={puedeComunidad} /> }] : []),
             // Resumen para la Renta por año (28/10/2026): de momento solo gastos.
             { id: 'hacienda', etiqueta: t('pestana_hacienda', 'Hacienda'), requiereGuardado: true, ayudaDesactivada: t('guarda_primero', 'Guarda primero la propiedad'), contenido: ficha.id && <HaciendaPestana propiedadId={ficha.id} propiedadNombre={[ficha.datos?.codigo, ficha.datos?.nombre].filter(Boolean).join(' · ')} puedeEscribir={puedeEscribir} version={versionFacturas} /> },
             // Pestañas Mejoras y Garantías quitadas (15/12/2026, petición del usuario). Copia: _to_delete/2026-12-15.

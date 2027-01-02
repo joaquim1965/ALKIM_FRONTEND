@@ -10,6 +10,7 @@ import { BancosCuentasTranslations } from '../translations/BancosCuentas';
 import { MovimientosTranslations } from '../translations/Movimientos';
 import { SaldoTranslations } from '../translations/Saldo';
 import { LoginTranslations } from '../translations/Login';
+import { AyudaIrpfTranslations } from '../translations/AyudaIrpf';
 
 // ══════════════════════════════════════════════════
 // 📦 CREAR CONTEXTO
@@ -33,6 +34,7 @@ const STATIC_PAGE_TRANSLATIONS = {
   Movimientos: MovimientosTranslations,
   Saldo: SaldoTranslations,
   Login: LoginTranslations,
+  AyudaIrpf: AyudaIrpfTranslations,
 };
 
 const LANGUAGE_FIELD = {

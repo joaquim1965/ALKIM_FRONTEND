@@ -32,6 +32,7 @@ import Button from '../UI/Button';
 import PasswordInput from '../UI/PasswordInput';
 import UserList from '../User/UserList';
 import Dropdown from '../UI/Dropdown';
+import { formatFechaHora } from '../../utils/format';
 
 // --- CONSTANTS ---
 // Las banderas se obtienen dinámicamente de la tabla s_country (countriesList)
@@ -159,7 +160,7 @@ const AccountSection = ({ sections, onSave, t, label, loading, user, getEnumLabe
             
             <Input label={t('TC s_user:bloqueado_hasta')} value={sections.account.bloqueado_hasta || '—'} disabled leftIcon={<Lock size={16} />} size="md" />
             <Input label={t('TC s_user:intentos_fallidos')} value={sections.account.intentos_fallidos} disabled size="md" />
-            <Input label={t('TC s_user:fecha_ultimo_intento')} value={sections.account.fecha_ultimo_intento ? new Date(sections.account.fecha_ultimo_intento).toLocaleString() : '—'} disabled leftIcon={<Calendar size={16} />} size="md" />
+            <Input label={t('TC s_user:fecha_ultimo_intento')} value={sections.account.fecha_ultimo_intento ? formatFechaHora(sections.account.fecha_ultimo_intento, true) : '—'} disabled leftIcon={<Calendar size={16} />} size="md" />
             
             <div className="col-span-1 md:col-span-2 flex gap-4 mt-auto">
                 <div className={`flex flex-1 items-center justify-center gap-2 h-[45px] px-4 rounded-xl font-bold text-sm border ${sections.account.verif_eml ? 'bg-success text-on-success border-success-border' : 'bg-warning/20 border-warning-border'}`}>
@@ -516,9 +517,9 @@ const SessionSection = ({ sections, t, label, user, getEnumLabel, enums }) => (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 max-w-7xl">
             <Input label="UID" value={sections.session.uid} disabled size="md" />
             <Input label={t('TC s_user:auth_provider')} value={sections.session.auth_provider?.toUpperCase() || 'LOCAL'} disabled leftIcon={<Fingerprint size={16}/>} size="md" />
-            <Input label={t('TC s_user:fecha_creacion')} value={sections.session.fecha_creacion ? new Date(sections.session.fecha_creacion).toLocaleString() : '—'} disabled leftIcon={<Calendar size={16}/>} size="md" />
-            <Input label={t('TC s_user:vereml_fecha')} value={sections.session.vereml_fecha ? new Date(sections.session.vereml_fecha).toLocaleString() : '—'} disabled leftIcon={<CheckCircle size={16}/>} size="md" />
-            <Input label={t('TC s_user:vertel_fecha')} value={sections.session.vertel_fecha ? new Date(sections.session.vertel_fecha).toLocaleString() : '—'} disabled leftIcon={<CheckCircle size={16}/>} size="md" />
+            <Input label={t('TC s_user:fecha_creacion')} value={sections.session.fecha_creacion ? formatFechaHora(sections.session.fecha_creacion, true) : '—'} disabled leftIcon={<Calendar size={16}/>} size="md" />
+            <Input label={t('TC s_user:vereml_fecha')} value={sections.session.vereml_fecha ? formatFechaHora(sections.session.vereml_fecha, true) : '—'} disabled leftIcon={<CheckCircle size={16}/>} size="md" />
+            <Input label={t('TC s_user:vertel_fecha')} value={sections.session.vertel_fecha ? formatFechaHora(sections.session.vertel_fecha, true) : '—'} disabled leftIcon={<CheckCircle size={16}/>} size="md" />
             <Input label={t('TC s_user:direccion_ip')} value={sections.session.direccion_ip || label('Unknown', 'Desconocido')} disabled leftIcon={<Globe size={16}/>} size="md" />
             <hr className="md:col-span-2 lg:col-span-3 border-border/50 my-2" />
             <Input label={label('EmailVerificationToken', 'Email Verification Token')} value={sections.session.email_verification_token || '—'} disabled size="md" />

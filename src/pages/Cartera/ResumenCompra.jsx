@@ -13,11 +13,11 @@ import { AlertTriangle, ChevronRight } from 'lucide-react';
 import Button from '../../components/UI/Button';
 import { apiFetch, authHeaders } from '../../services/api';
 import { useTmTr } from '../../contexts/TmTrContext';
-import { formatImporte, importeATexto, textoAImporte } from '../../utils/format';
+import { formatImporte, importeATexto, textoAImporte, formatFechaDocumento } from '../../utils/format';
 import { CLASE_INPUT, TablaTema, TD, SinDato } from '../../components/UI/TemaPagina';
 
 const euros = (v) => (v == null ? null : formatImporte(v, ''));
-const fechaEs = (f) => (f ? f.split('-').reverse().join('/') : null);
+const fechaEs = formatFechaDocumento;
 const CONCEPTOS = [
   ['INMOBILIARIA', 'Inmobiliaria / intermediación'], ['TASACION', 'Tasación'], ['IMPUESTO', 'Impuestos (ITP, IVA + AJD)'],
   ['NOTARIA', 'Notaría'], ['REGISTRO', 'Registro de la Propiedad'], ['GESTORIA', 'Gestoría'], ['OTROS', 'Otros'],

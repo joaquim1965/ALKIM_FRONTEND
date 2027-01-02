@@ -22,11 +22,11 @@ export const dias = (desde, hasta) => {
   return Math.round((new Date(`${hasta}T00:00:00Z`) - new Date(`${desde}T00:00:00Z`)) / 86400000);
 };
 
-/** DD/MES, con el mes en las tres letras del idioma activo. */
+/** DD-MES, con el mes en las tres letras del idioma activo. */
 export const fechaCorta = (iso, meses) => {
   if (!iso) return '—';
   const [a, m, d] = iso.split('-').map(Number);
-  return `${String(d).padStart(2, '0')}/${meses[m - 1] || '???'}`;
+  return `${String(d).padStart(2, '0')}-${meses[m - 1] || '???'}`;
 };
 
 /**

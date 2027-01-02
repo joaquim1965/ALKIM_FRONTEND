@@ -17,6 +17,7 @@ import { SqlTabGroup } from './SqlTabGroup';
 import { Input } from '../UI/Input';
 import { calculateSmartPosition } from '../../utils/uiUtils';
 import VentanaCarga from '../UI/VentanaCarga';
+import { formatFechaHora } from '../../utils/format';
 
 export function TableExplorer({ onInsertText, onExecuteQuery, onEditTable, onInsertTable, onSetText, activeTable }) {
   const { t } = useTmTr('SqlConsole');
@@ -715,19 +716,19 @@ export function TableExplorer({ onInsertText, onExecuteQuery, onEditTable, onIns
                           {event.starts && (
                             <div>
                               <span className="font-medium">{t(translations.eventStarts)}:</span>{' '}
-                              {new Date(event.starts).toLocaleString()}
+                              {formatFechaHora(event.starts, true)}
                             </div>
                           )}
                           {event.ends && (
                             <div>
                               <span className="font-medium">{t(translations.eventEnds)}:</span>{' '}
-                              {new Date(event.ends).toLocaleString()}
+                              {formatFechaHora(event.ends, true)}
                             </div>
                           )}
                           {event.lastExecuted && (
                             <div>
                               <span className="font-medium">{t(translations.eventLastExecution)}:</span>{' '}
-                              {new Date(event.lastExecuted).toLocaleString()}
+                              {formatFechaHora(event.lastExecuted, true)}
                             </div>
                           )}
                         </div>

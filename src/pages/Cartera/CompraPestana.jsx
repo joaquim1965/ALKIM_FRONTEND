@@ -25,7 +25,7 @@ import ZonaArchivos from '../../components/UI/ZonaArchivos';
 import { ventanaTrasError } from '../../utils/avisoVentana';
 import { apiFetch, authHeaders } from '../../services/api';
 import { useTmTr } from '../../contexts/TmTrContext';
-import { formatImporte, importeATexto, textoAImporte } from '../../utils/format';
+import { formatImporte, importeATexto, textoAImporte, formatFechaDocumento } from '../../utils/format';
 import {
   Campo, Casilla, AvisoError, AvisoOk, SinDato, CLASE_INPUT, TablaTema, claseFila, TD, BotonFila, BotonAnadir, FilaVacia, VentanaModal,
 } from '../../components/UI/TemaPagina';
@@ -58,7 +58,7 @@ const sinExtension = (n) => String(n || '').replace(/\.[^.]+$/, '');
 const extensionDe = (n) => (/\.([^.]+)$/.exec(String(n || ''))?.[1] || '').toLowerCase();
 const VACIO = { concepto: 'NOTARIA', descripcion: '', emisor_nombre: '', emisor_nif: '', numero_factura: '', fecha: '', base: '', iva: '', total: '', sin_justificante: false, archivo_id: null, leido_por: null, notas: '' };
 const euros = (v) => (v == null || v === '' ? null : formatImporte(v, ''));
-const fechaEs = (f) => (f ? f.split('-').reverse().join('/') : null);
+const fechaEs = formatFechaDocumento;
 const num = (v) => textoAImporte(v);   // coma, punto o miles (utils/format.js, 09/12/2026)
 const IMPORTES = ['base', 'iva', 'total'];
 

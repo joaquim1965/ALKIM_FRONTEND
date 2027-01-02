@@ -344,7 +344,7 @@ export function DataTable({
     emptyMessage  = 'Sin resultados',
     striped       = true,
     hoverable     = true,
-    selectedId    = null,
+    selectedId,               // si se pasa (aunque sea null), la tabla pinta su fila elegida y el clic no marca otra (31/12/2026)
     sinBarra      = false,
     nombreFila,
     tableId,
@@ -513,7 +513,7 @@ export function DataTable({
             {/* Tabla */}
             <div className="bg-surface1 border border-border rounded-lg shadow-sm overflow-hidden">
                 <div className="overflow-x-auto custom-scrollbar relative">
-                    <table className={anchoFijo ? '' : 'w-full min-w-max table-auto'}
+                    <table data-marca-propia={selectedId !== undefined || undefined} className={anchoFijo ? '' : 'w-full min-w-max table-auto'}
                         style={anchoFijo ? { tableLayout: 'fixed', width: anchoTotal } : undefined}>
                         {anchoFijo && (
                             <colgroup>
@@ -574,7 +574,7 @@ export function DataTable({
                                     </td>
                                 </tr>
                             ) : paginated.map((row, idx) => {
-                                const isSelected = selectedId !== null && row[keyField] === selectedId;
+                                const isSelected = selectedId != null && row[keyField] === selectedId;
                                 const isStriped = striped && idx % 2 === 1;
                                 
                                 // Determinar colores base según estado

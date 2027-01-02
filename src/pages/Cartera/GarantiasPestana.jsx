@@ -30,7 +30,7 @@ import VisorFactura from '../../components/Documentos/VisorFactura';
 import { TIPOS_HACIENDA } from '../../components/Documentos/DocumentosObjeto';
 import { apiFetch, authHeaders } from '../../services/api';
 import { useTmTr } from '../../contexts/TmTrContext';
-import { formatImporte, textoAImporte } from '../../utils/format';
+import { formatImporte, textoAImporte, formatFechaDocumento } from '../../utils/format';
 import {
   Campo, AvisoError, AvisoOk, AvisoAtencion, CLASE_INPUT, Recuadro, TablaTema, TD, claseFila, BotonFila, BotonAnadir, FilaVacia, MICRO, Ayuda, VentanaModal,
 } from '../../components/UI/TemaPagina';
@@ -53,7 +53,7 @@ export function sumarMeses(fecha, meses) {
   const ultimo = new Date(Date.UTC(ny, nm + 1, 0)).getUTCDate();
   return `${ny}-${pad(nm + 1)}-${pad(Math.min(d, ultimo))}`;
 }
-const fechaEs = (f) => (f ? String(f).slice(0, 10).split('-').reverse().join('/') : '');
+const fechaEs = formatFechaDocumento;
 const euros = (v) => (v == null || v === '' ? '' : formatImporte(v, '€'));
 const sinExt = (n) => String(n || '').replace(/\.[^.]+$/, '');
 const BIEN_VACIO = { espacio_id: '', nombre: '', marca: '', modelo: '', numero_serie: '', archivo_id: '', proveedor_nombre: '', proveedor_nif: '', fecha_compra: '', importe: '', garantia_meses: '', garantia_anios: '', fin_garantia: '', notas: '', finManual: false };
@@ -117,7 +117,7 @@ export default function GarantiasPestana({ propiedadId, espacios = [], puedeEscr
     if (!archivoId || !f || !nombreDoc.trim() || nombreDoc.trim().toLowerCase() === sinExt(f.nombre_original).toLowerCase()) return;
     await pedir(`/files/${archivoId}`, { method: 'PATCH', body: JSON.stringify({ nombre: nombreDoc.trim() }) });
   };
-  const nombreFactura = (f) => [fechaEs(f.fecha || f.fecha_documento), f.emisor_nombre || sinExt(f.nombre_original), euros(f.total)].filter(Boolean).join(' · ');
+  const nombreFactura = (f) => [formatFechaDocumento(f.fecha || f.fecha_documento), f.emisor_nombre || sinExt(f.nombre_original), euros(f.total)].filter(Boolean).join(' · ');
   const nombreHacienda = (v) => td(`hacienda_${v}`, (TIPOS_HACIENDA.find(([k]) => k === v) || [null, v])[1]);
   const verFactura = (id) => {
     const f = factura(id);

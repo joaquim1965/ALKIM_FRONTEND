@@ -32,7 +32,7 @@ import ExploradorDocumentos from './ExploradorDocumentos';
 import Tooltip from '../UI/Tooltip';
 import { apiFetch, authHeaders } from '../../services/api';
 import { useTmTr } from '../../contexts/TmTrContext';
-import { formatTamano, formatImporte } from '../../utils/format';
+import { formatTamano, formatImporte, formatFechaDocumento } from '../../utils/format';
 import { leerDocumentoIdentidad, leerDomicilio } from '../../utils/lectorDni';
 import { normalizarImagen, LADO_DNI, LADO_A4 } from '../../utils/imagenes';
 import { ventanaTrasError } from '../../utils/avisoVentana';
@@ -334,7 +334,10 @@ export default function DocumentosObjeto({ tabla, id, soloLectura = false, onDoc
   const anyoActual = String(new Date().getFullYear());
   const [filtroAnyo, setFiltroAnyo] = useState('');
   const [anyosCambiados, setAnyosCambiados] = useState(() => new Set());   // los que difieren de su estado por defecto
-  const anyoAbierto = (codigo, y) => (String(y).split('|')[0] === anyoActual) !== anyosCambiados.has(`${codigo}|${y}`);
+  // Abierto de entrada (02/01/2027, petición del usuario): el año elegido en «Ejercicio» o, sin elegir, el actual.
+  // «Expandir todos» y cambiar de ejercicio vuelven a ese estado en todas las carpetas.
+  const anyoDeEntrada = filtroAnyo || anyoActual;
+  const anyoAbierto = (codigo, y) => (String(y).split('|')[0] === anyoDeEntrada) !== anyosCambiados.has(`${codigo}|${y}`);
   const plegarAnyo = (codigo, y) => setAnyosCambiados((s) => {
     const n = new Set(s); const k = `${codigo}|${y}`;
     if (n.has(k)) n.delete(k); else n.add(k);
@@ -558,7 +561,7 @@ export default function DocumentosObjeto({ tabla, id, soloLectura = false, onDoc
     nacionalidad: t('nacionalidad', 'Nacionalidad'), domicilio: t('domicilio', 'Dirección'), municipio: t('municipio', 'Municipio'),
     provincia: t('provincia', 'Provincia'), pais: t('pais', 'País'),
   };
-  const verValor = (k, v) => (v && k.startsWith('fecha') ? fecha(v).split('-').reverse().join('/') : (v || '—'));
+  const verValor = (k, v) => (v && k.startsWith('fecha') ? formatFechaDocumento(v) : (v || '—'));
   /**
    * Recalcula tipos de archivo y la tabla «Datos del documento» a partir de lo leído.
    * Marcado de salida: lo que la ficha tiene vacío. Lo que choca o es igual, sin marcar.
@@ -1118,7 +1121,7 @@ export default function DocumentosObjeto({ tabla, id, soloLectura = false, onDoc
                     {a.conciliado_mov && (
                       <button type="button" className="mr-1.5 inline-flex rounded p-0.5 hover:opacity-80" title={t('conciliado', 'Conciliado')} aria-label={t('conciliado_ir', 'Conciliado: ir al movimiento del banco')}
                         onClick={() => navegar(`/tesoreria/conciliaciones?mov=${a.conciliado_mov}`)}>
-                        <Star size={16} strokeWidth={2} fill="var(--color-primary)" aria-hidden="true" />
+                        <Star size={16} strokeWidth={2} className="estrella-conciliada" aria-hidden="true" />
                       </button>
                     )}
                     {caducado(a) && <span className="mr-2 rounded-full border-2 border-on-destructive px-2 text-[10px] uppercase tracking-widest">{t('caducado', 'Caducado')}</span>}
@@ -1130,13 +1133,13 @@ export default function DocumentosObjeto({ tabla, id, soloLectura = false, onDoc
                       : <button type="button" onClick={() => descargar(a, 'ver')} title={t('ver', 'Ver')} className="min-w-0 !shrink break-words text-left underline-offset-2 hover:underline">{(a.es_enlace && a.enlace_nombre) || a.nombre_original}</button>}
                   </p>
                   <p className="text-xs font-bold">
-                    {[fecha(a.fecha_documento), periodoYSufijo(a), tamano(a.tamanyo_bytes),
+                    {[formatFechaDocumento(a.fecha_documento), periodoYSufijo(a), tamano(a.tamanyo_bytes),
                       a.tipo_hacienda && `${t('hacienda_corto', 'Hacienda')}: ${nombreHacienda(a.tipo_hacienda)}`,
                       // Documentos de la compra (20/12/2026): sus importes salen de la pestaña Compra.
                       tipoHacienda && Number(a.datos_compra) === 1 && t('datos_en_compra', 'importes de la pestaña Compra'),
                       tipoHacienda && a.incluido_en && t('incluido_en', 'incluida en «{n}»').replace('{n}', a.incluido_en),
                       tipoHacienda && !a.incluido_en && !Number(a.con_datos_factura) && t('sin_datos_factura', 'sin datos para Hacienda'),
-                      a.fecha_caducidad && `${t('caduca', 'caduca')} ${fecha(a.fecha_caducidad)}`,
+                      a.fecha_caducidad && `${t('caduca', 'caduca')} ${formatFechaDocumento(a.fecha_caducidad)}`,
                       a.poliza_numero && `${t('poliza_numero', 'Nº de póliza')} ${a.poliza_numero}`,
                       a.es_enlace ? (a.enlace_nombre ? t('enlace_doc_nombre', 'Enlace a «{n}», que está en «{c}»').replace('{n}', a.nombre_original)
                         : esFoto(a) ? t('enlace_de', 'Enlace: la foto está en «{c}»') : t('enlace_doc_de', 'Enlace: el documento está en «{c}»')).replace('{c}', carpetaOriginal(a))
@@ -1667,7 +1670,7 @@ export default function DocumentosObjeto({ tabla, id, soloLectura = false, onDoc
                         {det.cert && (
                           <p className="rounded-xl border border-success-border px-3 py-2 text-sm font-bold">
                             {t('cert_leido', 'Certificado leído')}: {[det.cert.titular, det.cert.nif && `NIF ${det.cert.nif}`,
-                              det.cert.hasta && `${t('caduca', 'caduca')} ${det.cert.hasta.split('-').reverse().join('/')}`, det.cert.emisor].filter(Boolean).join(' · ')}
+                              det.cert.hasta && `${t('caduca', 'caduca')} ${formatFechaDocumento(det.cert.hasta)}`, det.cert.emisor].filter(Boolean).join(' · ')}
                           </p>
                         )}
                         {det.certError && <AvisoError>{det.certError}</AvisoError>}
@@ -1768,7 +1771,7 @@ export default function DocumentosObjeto({ tabla, id, soloLectura = false, onDoc
           {porAnyo && (
             <label className="flex items-center gap-2 text-[11px] font-black uppercase tracking-widest">
               {t('ejercicio', 'Ejercicio')}
-              <select value={filtroAnyo} onChange={(e) => setFiltroAnyo(e.target.value)}
+              <select value={filtroAnyo} onChange={(e) => { setFiltroAnyo(e.target.value); setAnyosCambiados(new Set()); }}
                 className="input-base h-8 rounded-lg border-border bg-background px-2 text-sm font-bold normal-case tracking-normal">
                 <option value="">{t('todos_ejercicios', 'Todos los años')}</option>
                 {[...new Set((datos?.archivos || []).map(anyoDe))].sort((a, b) => (a === 'sin') - (b === 'sin') || Number(b) - Number(a))
@@ -1776,7 +1779,7 @@ export default function DocumentosObjeto({ tabla, id, soloLectura = false, onDoc
               </select>
             </label>
           )}
-          <Button type="button" size="sm" variant="secondary" leftIcon={<ChevronsUpDown size={16} />} onClick={() => { setCarpetaVista(''); setPlegados(new Set()); }}>
+          <Button type="button" size="sm" variant="secondary" leftIcon={<ChevronsUpDown size={16} />} onClick={() => { setCarpetaVista(''); setPlegados(new Set()); setAnyosCambiados(new Set()); }}>
             {t('expandir_todos', 'Expandir todos')}
           </Button>
           <Button type="button" size="sm" variant="secondary" leftIcon={<ChevronsDownUp size={16} />} onClick={() => setPlegados(new Set(bloques ? [...bloques.map((b) => `destino|${b.id}`), ...bloques.flatMap((b) => b.arbol.map((f) => `${b.id}|${f.g.codigo}`))] : arbol.map((f) => f.g.codigo)))}>

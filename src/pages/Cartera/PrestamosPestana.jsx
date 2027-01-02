@@ -14,7 +14,7 @@ import { excelHipoteca } from '../../utils/excelHipoteca';
 import Button from '../../components/UI/Button';
 import { apiFetch, authHeaders } from '../../services/api';
 import { useTmTr } from '../../contexts/TmTrContext';
-import { formatImporte, formatPorcentaje } from '../../utils/format';
+import { formatImporte, formatPorcentaje, formatFechaDocumento } from '../../utils/format';
 import {
   Campo, Casilla, AvisoError, AvisoAtencion, Ayuda, SinDato, CLASE_INPUT, Recuadro, TablaTema, claseFila, TD, BotonAnadir,
 } from '../../components/UI/TemaPagina';
@@ -256,7 +256,7 @@ export default function PrestamosPestana({ propiedadId, puedeEscribir, version =
                   {t('importe', 'Importe concedido (€)')}: <span className="font-mono">{euros(l.importe_concedido)}</span> ·{' '}
                   {t('interes', 'Interés anual (%)')}: <span className="font-mono">{pct(l.tipo_interes)}</span>{Number(l.tipo_interes_variable) ? ` (${t('variable', 'Interés variable')})` : ''} ·{' '}
                   {t('cuota', 'Cuota')}: <span className="font-mono">{euros(l.cuota_mensual)}</span> ·{' '}
-                  {t('desde_hasta', 'De {a} a {b}').replace('{a}', fecha(l.fecha_inicio)).replace('{b}', fecha(l.fecha_vencimiento))}
+                  {t('desde_hasta', 'De {a} a {b}').replace('{a}', formatFechaDocumento(l.fecha_inicio)).replace('{b}', formatFechaDocumento(l.fecha_vencimiento))}
                 </p>
                 {(l.faltan || []).length > 0 && (
                   <AvisoAtencion>{t('incompleto', 'Faltan datos: {f}').replace('{f}', l.faltan.join(', '))}</AvisoAtencion>
@@ -298,7 +298,7 @@ export default function PrestamosPestana({ propiedadId, puedeEscribir, version =
                 <TablaTema columnas={[{ texto: 'Nº', derecha: true }, { texto: t('col_fecha', 'Fecha') }, { texto: t('cuota', 'Cuota'), derecha: true }, { texto: t('col_interes', 'Interés'), derecha: true }, { texto: t('col_capital', 'Capital'), derecha: true }, { texto: t('col_pendiente', 'Pendiente'), derecha: true }, { texto: t('col_origen', 'Origen') }]}>
                     {(l.cuadro || []).map((c, i) => (
                       <tr key={c.id || c.numero} className={claseFila(i)}>
-                        <td className={`${TD} text-right font-mono`}>{c.numero}</td><td className={`${TD} font-mono`}>{fecha(c.fecha)}</td>
+                        <td className={`${TD} text-right font-mono`}>{c.numero}</td><td className={`${TD} font-mono`}>{formatFechaDocumento(c.fecha)}</td>
                         <td className={`${TD} text-right font-mono`}>{euros(c.cuota)}</td><td className={`${TD} text-right font-mono`}>{euros(c.interes)}</td>
                         <td className={`${TD} text-right font-mono`}>{euros(c.capital)}</td><td className={`${TD} text-right font-mono`}>{euros(c.pendiente)}</td>
                         <td className={TD}>{t(`origen_${String(c.origen).toLowerCase()}`, c.origen)}{c.movimiento_id ? ` · ${t('conciliada', 'conciliada')}` : ''}</td>

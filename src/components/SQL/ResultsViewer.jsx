@@ -387,7 +387,7 @@ export function ResultsViewer({ results, multiResults, isMulti, error, isExecuti
               })}
             </div>
             <div className="flex-1 overflow-auto">
-              <table style={{ minWidth: 'max-content', tableLayout: 'fixed' }} className="text-sm border-collapse">
+              <table style={{ minWidth: 'max-content', tableLayout: 'fixed' }} className="text-sm border-collapse" data-marca-propia>
                 <tbody>
                   {sortedData.map((row, rowIdx) => {
                     const isSel = selectedRowsSet?.has(rowIdx);
@@ -802,7 +802,7 @@ export function ResultsViewer({ results, multiResults, isMulti, error, isExecuti
                   scrollbarWidth: 'none'  /* Firefox */
                 }}
               >
-                <table style={{ minWidth: 'max-content', tableLayout: 'fixed' }} className="text-sm border-collapse">
+                <table style={{ minWidth: 'max-content', tableLayout: 'fixed' }} className="text-sm border-collapse" data-marca-propia>
                   <tbody>
                     {sortedResults.map((row, rowIdx) => {
                       const isSelected = selectedRows.has(rowIdx);

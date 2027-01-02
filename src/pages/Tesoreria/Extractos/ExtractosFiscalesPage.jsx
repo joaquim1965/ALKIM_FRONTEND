@@ -21,13 +21,13 @@ import SelectLista from '../../../components/UI/SelectLista';
 import CampoFecha from '../../../components/UI/CampoFecha';
 import { apiFetch, authHeaders } from '../../../services/api';
 import { useTmTr } from '../../../contexts/TmTrContext';
-import { formatTamano } from '../../../utils/format';
+import { formatTamano, formatFechaDocumento } from '../../../utils/format';
 import {
   CabeceraPagina, Panel, CabeceraPanel, Campo, AvisoError, AvisoOk, Ayuda, SinDato, CLASE_INPUT,
   TablaTema, claseFila, TD, BotonFila, FilaVacia, VentanaModal,
 } from '../../../components/UI/TemaPagina';
 
-const fechaEs = (f) => (f ? String(f).slice(0, 10).split('-').reverse().join('/') : '');
+const fechaEs = formatFechaDocumento;
 const periodo = (x) => (x.desde && x.hasta ? `${fechaEs(x.desde)} – ${fechaEs(x.hasta)}` : '');
 // Bloque de cada fila: el piso de su cuenta o, si no es de ningún piso, su banco (05/12/2026).
 const bloqueDe = (x) => (x.propiedad_id ? `p${x.propiedad_id}` : `b${x.banco}`);

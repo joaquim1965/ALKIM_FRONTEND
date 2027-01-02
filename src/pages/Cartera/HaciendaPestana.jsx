@@ -20,11 +20,11 @@ import { apiFetch, authHeaders } from '../../services/api';
 import Button from '../../components/UI/Button';
 import { Download } from 'lucide-react';
 import { useTmTr } from '../../contexts/TmTrContext';
-import { formatImporte } from '../../utils/format';
+import { formatImporte, formatFechaDocumento } from '../../utils/format';
 import { CLASE_INPUT, TablaTema, TD, claseFila, FilaVacia, AvisoError, AvisoAtencion, MICRO, Ayuda } from '../../components/UI/TemaPagina';
 
 const euros = (v) => (v == null ? '' : formatImporte(v, '€'));
-const fechaEs = (f) => (f ? String(f).slice(0, 10).split('-').reverse().join('/') : '');
+const fechaEs = formatFechaDocumento;
 
 async function pedir(url) {
   const r = await apiFetch(url, { headers: authHeaders() });

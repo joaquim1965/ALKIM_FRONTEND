@@ -21,6 +21,7 @@ import { createPortal } from 'react-dom';
 import { AlertTriangle, CheckCircle2, CloudOff, RotateCcw, X, XCircle } from 'lucide-react';
 import { apiFetch, authHeaders } from '../../services/api';
 import { useTmTr } from '../../contexts/TmTrContext';
+import { formatFechaHora } from '../../utils/format';
 
 const INTERVALO_MS = 60 * 1000;
 export const EVENTO_PENDIENTES = 'subidas-pendientes-cambiadas';
@@ -29,7 +30,7 @@ const hora = (v) => {
   if (!v) return '';
   const d = new Date(String(v).includes('T') ? v : String(v).replace(' ', 'T'));
   if (Number.isNaN(d.getTime())) return String(v);
-  return d.toLocaleString('es-ES', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+  return formatFechaHora(d);
 };
 
 // Pestaña de la ficha donde se ve cada grupo de tipos (la raíz de la cadena); el resto, «Documentos».

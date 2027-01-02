@@ -28,6 +28,7 @@ import { VentanaEmergente } from '../UI/ZonaArchivos';
 import { esOffice, VistaOffice } from '../Documentos/VisorOffice';
 import { apiFetch, authHeaders } from '../../services/api';
 import { claseFila, BotonFila, AvisoError, AvisoOk, MICRO } from '../UI/TemaPagina';
+import { formatFechaDocumento } from '../../utils/format';
 
 const esImagen = (a) => /^image\//.test(a.tipo_mime || '');
 const esAudio = (a) => /^audio\//.test(a.tipo_mime || '');
@@ -40,7 +41,7 @@ const tamano = (b) => {
   if (n < 1024 * 1024) return `${Math.max(1, Math.round(n / 1024))} KB`;
   return `${(n / 1024 / 1024).toLocaleString('es-ES', { maximumFractionDigits: 1 })} MB`;
 };
-const fechaEs = (f) => (f ? String(f).slice(0, 10).split('-').reverse().join('/') : '');
+const fechaEs = formatFechaDocumento;
 
 /** Descarga un Blob con su nombre. */
 function guardarBlob(blob, nombre) {

@@ -18,16 +18,12 @@ import { apiFetch, authHeaders } from '../../services/api';
 import { useTmTr } from '../../contexts/TmTrContext';
 
 import { BotonAnadir } from '../../components/UI/TemaPagina';
+import { formatFechaHora } from '../../utils/format';
 // Como el backend: 1 = lunes … 7 = domingo.
 const DIAS = [null, 'lunes', 'martes', 'miercoles', 'jueves', 'viernes', 'sabado', 'domingo'];
 const DIAS_ES = [null, 'Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado', 'Domingo'];
 
-const fecha = (v) => {
-    if (!v) return '';
-    const d = new Date(v);
-    if (Number.isNaN(d.getTime())) return String(v);
-    return d.toLocaleString('es-ES', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
-};
+const fecha = (v) => formatFechaHora(v);
 
 const pedir = async (ruta, opciones = {}) => {
     const r = await apiFetch(ruta, { ...opciones, headers: authHeaders() });

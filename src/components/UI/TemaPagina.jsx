@@ -45,13 +45,17 @@ export const BotonAnadir = ({ texto, onClick, disabled = false, pequeno = false 
   </Tooltip>
 );
 
-export const CabeceraPagina = ({ icono, titulo, subtitulo, children, anadir }) => (
+// `trasTitulo` (02/01/2027): algo pequeño justo detrás del título (p. ej. la «i» de ayuda), fuera del <h1>.
+export const CabeceraPagina = ({ icono, titulo, subtitulo, children, anadir, trasTitulo }) => (
   <header className="flex flex-wrap items-center justify-between gap-4">
     <div className="flex items-center gap-4">
       {anadir && <BotonAnadir {...anadir} />}
       <div className="rounded-2xl border-2 border-border bg-surface2 p-2.5 text-on-background shadow-sm">{icono}</div>
       <div>
-        <h1 className="mb-1 text-2xl font-black leading-none tracking-tight text-on-background">{titulo}</h1>
+        <div className="mb-1 flex items-center gap-2">
+          <h1 className="mb-0 text-2xl font-black leading-none tracking-tight text-on-background">{titulo}</h1>
+          {trasTitulo}
+        </div>
         {subtitulo && <p className="text-xs font-bold uppercase tracking-widest text-on-surface2">{subtitulo}</p>}
       </div>
     </div>
@@ -158,9 +162,10 @@ export const Recuadro = ({ children, className = '', as: Etiqueta = 'div', ...re
 /** Contenedor + cabecera. `columnas`: [{ texto, derecha }]. La de acciones, la primera. */
 // `ajustada` (21/12/2026): la tabla con el ancho justo de sus columnas, pegada a la izquierda (no a todo el ancho).
 // `compacta` (21/12/2026): cabecera con menos relleno lateral (px-2), para tablas cuyas celdas usan px-2.
-export const TablaTema = ({ columnas, children, className = '', ajustada = false, compacta = false }) => (
+// marcaPropia (31/12/2026): la tabla ya pinta su fila elegida (claseFila «seleccionada»); el clic no marca otra (utils/filaMarcada.js).
+export const TablaTema = ({ columnas, children, className = '', ajustada = false, compacta = false, marcaPropia = false }) => (
   <div className={`custom-scrollbar overflow-x-auto rounded-2xl border border-border ${className}`}>
-    <table className={`${ajustada ? 'w-auto' : 'w-full'} border-collapse text-left text-sm`}>
+    <table className={`${ajustada ? 'w-auto' : 'w-full'} border-collapse text-left text-sm`} data-marca-propia={marcaPropia || undefined}>
       <thead>
         <tr className="border-b border-border bg-table-header text-on-table-header">
           {columnas.map((c, i) => (

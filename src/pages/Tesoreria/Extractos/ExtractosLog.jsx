@@ -4,14 +4,10 @@ import { Button, Badge, Spinner } from '../../../components/UI';
 import { ArrowLeft, CheckCircle, XCircle, Clock, Trash2, History, Scale, Anchor } from 'lucide-react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { apiFetch, authHeaders } from '../../../services/api';
-import { formatSaldoConFecha } from '../../../utils/format';
+import { formatSaldoConFecha, formatFechaDocumento, formatFechaHora } from '../../../utils/format';
 
-/** «2026-01-01…» → «1/1/2026». */
-const fechaCorta = (f) => {
-    if (!f) return '…';
-    const [a, m, d] = String(f).slice(0, 10).split('-');
-    return `${Number(d)}/${Number(m)}/${a}`;
-};
+/** «2026-01-01…» → «01-01-2026». */
+const fechaCorta = (f) => formatFechaDocumento(f) || '…';
 
 const ExtractosLog = () => {
     const { t, tm } = useTmTr('ExtractosLog');
@@ -131,7 +127,7 @@ const ExtractosLog = () => {
                                         </div>
                                     </td>
                                     <td className="px-5 py-4 text-sm font-bold">
-                                        {new Date(log.creado).toLocaleString('es-ES')}
+                                        {formatFechaHora(log.creado, true)}
                                     </td>
                                     <td className="px-5 py-4">
                                         <div className="flex flex-col">

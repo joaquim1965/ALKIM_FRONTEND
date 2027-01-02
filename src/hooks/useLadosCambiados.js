@@ -4,14 +4,16 @@
  *
  *   const [cambiados, alternar] = useLadosCambiados('visor-factura');
  *   <div className={cambiados ? 'md:flex-row-reverse' : 'md:flex-row'}>…</div>
+ *
+ * `porDefecto` (01/01/2027): cómo sale la primera vez, mientras el usuario no lo cambie con el botón.
  */
 import { useCallback, useState } from 'react';
 import { useStore } from './useStore';
 
-export function useLadosCambiados(pantalla) {
+export function useLadosCambiados(pantalla, porDefecto = false) {
   const user = useStore((s) => s.user);
   const clave = `lados.${user?.id ?? user?.uid ?? 'anonimo'}.${pantalla}`;
-  const leer = () => { try { return localStorage.getItem(clave) === '1'; } catch { return false; } };
+  const leer = () => { try { const v = localStorage.getItem(clave); return v === null ? porDefecto : v === '1'; } catch { return porDefecto; } };
   const [cambiados, setCambiados] = useState(leer);
   const alternar = useCallback(() => {
     setCambiados((v) => {

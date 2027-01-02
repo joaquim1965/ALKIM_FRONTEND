@@ -61,7 +61,7 @@ export default function ElegirIa() {
         <Ayuda>{t('saturada_texto', 'Lo he intentado 3 veces. Puedes usar otra IA de la lista o volver a intentarlo con la misma.')}</Ayuda>
         {otras.length === 0 && <Ayuda>{t('sin_otras', 'No hay otras IA activas. Dalas de alta en Auxiliares ▸ Claves de IA.')}</Ayuda>}
         {lista.length > 0 && (
-          <TablaTema columnas={[
+          <TablaTema marcaPropia columnas={[
             { texto: '' }, { texto: 'IA' }, { texto: t('modelo', 'Modelo') },
             { texto: `${t('precio', 'Precio')} (${t('entrada_salida', 'entrada / salida, $ por millón de tokens')})`, derecha: true },
           ]}>

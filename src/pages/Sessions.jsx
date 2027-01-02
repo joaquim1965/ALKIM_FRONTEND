@@ -23,6 +23,7 @@ import {
   CheckCircle,
   RefreshCw,
 } from 'lucide-react';
+import { formatFechaHora } from '../utils/format';
 
 const Sessions = () => {
   const { t } = useTmTr('Sessions');
@@ -104,10 +105,7 @@ const Sessions = () => {
   };
 
   // Formatear fecha
-  const formatDate = (dateString) => {
-    const date = new Date(dateString);
-    return date.toLocaleString();
-  };
+  const formatDate = (dateString) => formatFechaHora(dateString, true);
 
   return (
     <div className="min-h-screen bg-background py-12 px-4 sm:px-6 lg:px-8">

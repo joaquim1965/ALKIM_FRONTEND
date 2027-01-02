@@ -25,13 +25,13 @@ import { Spinner } from '../../components/UI/Spinner';
 import { apiFetch, authHeaders } from '../../services/api';
 import { useTmTr } from '../../contexts/TmTrContext';
 import { useStore } from '../../hooks/useStore';
-import { formatImporte } from '../../utils/format';
+import { formatImporte, formatFechaDocumento } from '../../utils/format';
 import {
   CabeceraPagina, Panel, CabeceraPanel, Campo, AvisoError, AvisoOk, CLASE_INPUT, Ayuda,
   TablaTema, claseFila, TD, FilaVacia, BotonFila,
 } from '../../components/UI/TemaPagina';
 
-const fechaEs = (f) => (f ? String(f).slice(0, 10).split('-').reverse().join('/') : '');
+const fechaEs = formatFechaDocumento;
 const VACIO = { propiedad_id: '', tipo: 'LUZ', compania: '', referencia: '', acceso_id: '', notas: '' };
 const VACIO_ACCESO = { compania: 'ENDESA', url: '', titular_id: '', usuario: '', contrasena: '', notas: '' };
 // Al editar, la contraseña guardada se ve como asteriscos (nunca la real). Si no se toca, se conserva (21/12/2026).

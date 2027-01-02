@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Bell, AlertCircle, Info, TriangleAlert, Check } from 'lucide-react';
 import { apiFetch, authHeaders } from '../services/api';
+import { formatFechaHora } from '../utils/format';
 
 /**
  * Indicador global de avisos.
@@ -145,7 +146,7 @@ const AvisosBadge = () => {
                     <p className="text-sm font-semibold">{aviso.titulo}</p>
                     {aviso.mensaje && <p className="mt-0.5 text-xs opacity-75">{aviso.mensaje}</p>}
                     <p className="mt-1 text-[11px] opacity-50">
-                      {new Date(aviso.creado_en).toLocaleString('es-ES')}
+                      {formatFechaHora(aviso.creado_en)}
                     </p>
                   </div>
                   <button

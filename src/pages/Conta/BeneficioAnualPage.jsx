@@ -88,11 +88,12 @@ function Indicadores({ t, k, anio }) {
       : `${t('no_conciliado', 'No conciliado')}: ${faltan}.`;
     return <span className="ml-1 cursor-help font-sans" role="img" aria-label={texto} title={texto}>⚠</span>;
   };
-  const valor = (v, tipo) => (v == null ? '—' : tipo === '%' ? formatPorcentaje(v) : tipo === 'x' ? `${String(v).replace('.', ',')} x` : formatImporte(v));
+  // Importes redondeados a la unidad y «% VAR» con un decimal, como en la pestaña Beneficio (28/12/2026, petición del usuario).
+  const valor = (v, tipo) => (v == null ? '—' : tipo === '%' ? formatPorcentaje(v) : tipo === 'x' ? `${String(v).replace('.', ',')} x` : formatSaldo(Math.round(Number(v)) || 0));
   return (
     <section className="space-y-2">
       <Rotulo>{t('kpis', 'Indicadores (KPIs)')}</Rotulo>
-      <TablaTema ajustada compacta columnas={[{ texto: '' }, { texto: String(anio), derecha: true }, { texto: String(anio - 1), derecha: true }]}>
+      <TablaTema ajustada compacta columnas={[{ texto: '' }, { texto: String(anio), derecha: true }, { texto: t('col_pct_var', '% VAR'), derecha: true }, { texto: String(anio - 1), derecha: true }]}>
         {KPIS.map(([clave, nombre, ingles, tipo, ayuda], i) => {
           const fuerte = ['noi', 'ebitda', 'ebit', 'fcf'].includes(clave);
           return (
@@ -108,11 +109,12 @@ function Indicadores({ t, k, anio }) {
                   </span>
                 </td>
                 <td className={`whitespace-nowrap px-2 py-1.5 text-right font-mono ${fuerte ? 'font-black' : ''}`}>{valor(k.actual?.[clave], tipo)}{aviso(k.actual, clave)}</td>
+                <td className={`whitespace-nowrap px-2 py-1.5 text-right font-mono ${fuerte ? 'font-black' : ''}`}>{k.actual?.[clave] == null || k.anterior?.[clave] == null ? '' : pctVar(k.actual[clave], k.anterior[clave])}</td>
                 <td className="whitespace-nowrap px-2 py-1.5 text-right font-mono">{valor(k.anterior?.[clave], tipo)}{aviso(k.anterior, clave)}</td>
               </tr>
               {abierta === clave && (
                 <tr className={claseFila(i)}>
-                  <td colSpan={3} className="select-text px-2 pb-2 text-sm">{t(`kpi_${clave}_ayuda`, ayuda)}</td>
+                  <td colSpan={4} className="select-text px-2 pb-2 text-sm">{t(`kpi_${clave}_ayuda`, ayuda)}</td>
                 </tr>
               )}
             </React.Fragment>
@@ -166,6 +168,8 @@ export default function BeneficioAnualPage() {
   // Daniel 6 % no oficial, Alex y Kimi 47 % cada uno). Solo con ese piso elegido: en los demás los socios son el 100 %.
   const codigoPiso = opciones.propiedades.find((x) => String(x.id) === String(filtro.propiedad))?.codigo;
   const pctDividendo = PCT_DIVIDENDO[codigoPiso] || {};
+  // «Dividendo DANI» solo en el piso MR (28/12/2026, petición del usuario): es un acuerdo privado de ese piso.
+  const dividendos = (datos?.secciones?.dividendos?.hijos || []).filter((h) => h.clave !== 'DIVIDENDO_DANI' || codigoPiso === 'MR');
   const nombreDe = (n) => {
     const nombre = n.nombres?.[idioma] || n.nombre || t(n.clave, n.clave);
     return pctDividendo[n.clave] != null ? `${nombre} ${pctDividendo[n.clave]}%` : nombre;
@@ -178,7 +182,7 @@ export default function BeneficioAnualPage() {
     if (!datos) return;
     const out = [];
     [...ORDEN, 'caja'].forEach((k) => rutasDe(datos.secciones[k], k, out));
-    (datos.secciones.dividendos?.hijos || []).forEach((h) => rutasDe(h, `dividendos/${h.clave}`, out));
+    dividendos.forEach((h) => rutasDe(h, `dividendos/${h.clave}`, out));
     out.push('pend_mov', 'pend_fac');
     setAbiertos(new Set(out));
   };
@@ -274,7 +278,7 @@ export default function BeneficioAnualPage() {
       </tr>
     );
     // Dividendos a los socios (23/12/2026, petición del usuario): debajo del beneficio, solo para verlos; no lo cambian.
-    (datos.secciones.dividendos?.hijos || []).forEach((h) => filasDe(h, `dividendos/${h.clave}`, 1, filas));
+    dividendos.forEach((h) => filasDe(h, `dividendos/${h.clave}`, 1, filas));
     return filas;
   };
 
@@ -365,7 +369,7 @@ export default function BeneficioAnualPage() {
                 ['beneficio', r.beneficio, r.anterior.beneficio],
                 ['resumen_capital', r.capital_amortizado, r.anterior.capital_amortizado],
                 // Dividendos (23/12/2026): debajo del beneficio; no lo cambian.
-                ...(datos.secciones.dividendos?.hijos || []).map((h) => [`div_${h.clave}`, h.total, h.anterior ?? 0, nombreDe(h)]),
+                ...dividendos.map((h) => [`div_${h.clave}`, h.total, h.anterior ?? 0, nombreDe(h)]),
               ].map(([clave, v, va, nombre], i) => (
                 <tr key={clave} className={claseFila(i)}>
                   <td className={`select-text px-2 py-1.5 ${clave === 'beneficio' || clave === 'resumen_capital' ? 'font-black' : 'font-bold'}`}>

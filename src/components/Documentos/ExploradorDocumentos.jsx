@@ -10,7 +10,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Folder, FileText, ArrowUp, Building2, Landmark } from 'lucide-react';
 import { Button, Spinner } from '../UI';
 import { apiFetch, authHeaders } from '../../services/api';
-import { formatFechaCorta } from '../../utils/format';
+import { formatFechaDocumento } from '../../utils/format';
 
 const pedir = async (ruta) => {
   const r = await apiFetch(ruta, { headers: authHeaders() });
@@ -114,7 +114,7 @@ export default function ExploradorDocumentos({ t, inicio, ocupado = false, onEle
           <div key={d.id} role="listitem" className={`${fila} flex-wrap`}>
             <FileText size={16} aria-hidden="true" />
             <span className="select-text min-w-0 flex-1 break-words">{d.nombre_original}{enBusqueda && carpetaDe(d) ? <span className="text-xs"> · {carpetaDe(d)}</span> : null}</span>
-            <span className="select-text font-mono text-xs">{d.fecha ? formatFechaCorta(d.fecha) : ''}</span>
+            <span className="select-text font-mono text-xs">{d.fecha ? formatFechaDocumento(d.fecha) : ''}</span>
             {onElegir && <Button size="xs" variant="primary" disabled={ocupado} onClick={() => onElegir(d.id)}>{t('elegir', 'Elegir')}</Button>}
           </div>
         ))}

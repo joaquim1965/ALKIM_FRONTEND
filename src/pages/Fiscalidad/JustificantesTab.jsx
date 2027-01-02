@@ -6,6 +6,7 @@ import {
   MICRO, AvisoError, AvisoOk, VentanaModal, TablaTema, claseFila, BotonFila, TD, FilaVacia,
 } from '../../components/UI/TemaPagina';
 import { apiFetch, authHeaders } from '../../services/api';
+import { formatFechaDocumento, formatFechaHora } from '../../utils/format';
 import useEmpresaActiva, { esDeLaEmpresa } from '../../hooks/useEmpresaActiva';
 
 /**
@@ -17,13 +18,8 @@ import useEmpresaActiva, { esDeLaEmpresa } from '../../hooks/useEmpresaActiva';
  * borra): el periodo vuelve a salir pendiente en «Situación» y la descarga lo
  * repite.
  */
-const pad = (n) => String(n).padStart(2, '0');
-const fecha = (iso) => (iso ? `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(0, 4)}` : '');
-const guardado = (d) => {
-  if (!d) return '';
-  const f = new Date(d);
-  return `${pad(f.getDate())}/${pad(f.getMonth() + 1)}/${f.getFullYear()} ${pad(f.getHours())}:${pad(f.getMinutes())}`;
-};
+const fecha = formatFechaDocumento;
+const guardado = (d) => formatFechaHora(d);
 const tamano = (b) => (b >= 1048576 ? `${(b / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round((b || 0) / 1024))} kB`);
 
 const Selector = ({ id, rotulo, valor, onChange, children, ancho = 'min-w-[200px]' }) => (

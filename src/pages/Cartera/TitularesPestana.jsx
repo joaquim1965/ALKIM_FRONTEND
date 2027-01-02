@@ -13,7 +13,7 @@ import { Plus, Pencil, Trash2, HandCoins } from 'lucide-react';
 import Button from '../../components/UI/Button';
 import { apiFetch, authHeaders } from '../../services/api';
 import { useTmTr } from '../../contexts/TmTrContext';
-import { formatImporte, formatPorcentaje } from '../../utils/format';
+import { formatImporte, formatPorcentaje, formatFechaDocumento } from '../../utils/format';
 import {
   Campo, AvisoError, Ayuda, Rotulo, SinDato, CLASE_INPUT, Recuadro, TablaTema, claseFila, TD, FilaVacia, BotonFila, BotonAnadir,
 } from '../../components/UI/TemaPagina';
@@ -115,9 +115,9 @@ export default function TitularesPestana({ propiedadId, puedeEscribir, onCambio 
             <td className={`${TD} text-right font-mono`}>{pct(c.porcentaje)}</td>
             <td className={TD}>{t(`derecho_${c.tipo_derecho.toLowerCase()}`, c.tipo_derecho)}</td>
             <td className={TD}>{t(`finalidad_${c.finalidad.toLowerCase()}`, c.finalidad)}</td>
-            <td className={`${TD} font-mono`}>{fecha(c.fecha_adquisicion)}</td>
+            <td className={`${TD} font-mono`}>{formatFechaDocumento(c.fecha_adquisicion)}</td>
             <td className={`${TD} text-right font-mono`}>{euros(Number(c.precio_adquisicion || 0) + Number(c.gastos_adquisicion || 0))}</td>
-            <td className={`${TD} font-mono`}>{fecha(c.fecha_transmision) || <SinDato texto={t('vigente', 'Vigente')} />}{c.comprador_nombre ? ` → ${c.comprador_nombre}` : ''}</td>
+            <td className={`${TD} font-mono`}>{formatFechaDocumento(c.fecha_transmision) || <SinDato texto={t('vigente', 'Vigente')} />}{c.comprador_nombre ? ` → ${c.comprador_nombre}` : ''}</td>
           </tr>
         ))}
         {!filas.length && <FilaVacia columnas={columnas.length}>{t('sin_cuotas', 'Sin cuotas.')}</FilaVacia>}

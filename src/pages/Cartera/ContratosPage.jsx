@@ -15,9 +15,9 @@ import DataTable from '../../components/UI/DataTable';
 import { CabeceraPagina, Panel, CabeceraPanel, Casilla, AvisoError, SinDato } from '../../components/UI/TemaPagina';
 import { apiFetch, authHeaders } from '../../services/api';
 import { useTmTr } from '../../contexts/TmTrContext';
-import { formatImporte } from '../../utils/format';
+import { formatImporte, formatFechaDocumento } from '../../utils/format';
 
-const fechaEs = (f) => (f ? f.split('-').reverse().join('/') : null);
+const fechaEs = formatFechaDocumento;
 const euros = (v) => (v == null || v === '' ? null : formatImporte(v, ''));
 
 /**

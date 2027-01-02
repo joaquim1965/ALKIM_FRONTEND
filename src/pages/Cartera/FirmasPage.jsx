@@ -23,6 +23,7 @@ import VentanaCampos, { avisoQuitar } from '../../components/Firmas/VentanaCampo
 import VentanaEmail from '../../components/Firmas/VentanaEmail';
 import { apiFetch, authHeaders } from '../../services/api';
 import { useTmTr } from '../../contexts/TmTrContext';
+import { formatFechaHora } from '../../utils/format';
 
 async function api(ruta, { method = 'GET', body } = {}) {
   const r = await apiFetch(ruta, { method, headers: authHeaders(), ...(body instanceof FormData ? { body } : body ? { body: JSON.stringify(body) } : {}) });
@@ -44,7 +45,7 @@ function duracion(inicio, fin) {
   return partes.length > 1 ? `${partes.slice(0, -1).join(', ')} y ${partes[partes.length - 1]}` : partes[0] || '';
 }
 const duracionDe = (g) => duracion(g['fecha inicio'], g['fecha fin']);
-const hora = (epoch) => (epoch ? new Intl.DateTimeFormat('es-ES', { dateStyle: 'short', timeStyle: 'short' }).format(new Date(epoch * 1000)) : '');
+const hora = (epoch) => (epoch ? formatFechaHora(epoch * 1000) : '');
 const ESTADOS = { BORRADOR: 'Borrador', ENVIADO: 'Pendiente de firma', FIRMADO: 'Firmado por todos', RECHAZADO: 'Rechazado', CADUCADO: 'Plazo terminado', ANULADO: 'Anulado', ARCHIVADO: 'En contratos' };
 const ESTADOS_FIRMA = { PENDIENTE: 'Correo no enviado', ENVIADO: 'Enviado, sin abrir', ABIERTO: 'Abierto', FIRMADO: 'Firmado', RECHAZADO: 'No quiere firmar' };
 
@@ -487,7 +488,7 @@ export default function FirmasPage() {
       <Panel className="overflow-hidden">
         <CabeceraPanel icono={<PenLine size={20} />} titulo={t('documentos', 'Documentos')} contador={`${cat.documentos.length}`} />
         <div className="p-3">
-          <TablaTema columnas={[{ texto: t('acciones', 'Acciones') }, { texto: 'Landing' }, { texto: t('titulo_corto', 'Título') }, { texto: t('propiedad', 'Propiedad') }, { texto: t('estado', 'Estado') }, { texto: t('firmas', 'Firmas') }, { texto: t('contrato', 'Contrato') }]}>
+          <TablaTema marcaPropia columnas={[{ texto: t('acciones', 'Acciones') }, { texto: 'Landing' }, { texto: t('titulo_corto', 'Título') }, { texto: t('propiedad', 'Propiedad') }, { texto: t('estado', 'Estado') }, { texto: t('firmas', 'Firmas') }, { texto: t('contrato', 'Contrato') }]}>
             {cat.documentos.length === 0 && <FilaVacia columnas={7}>{t('vacio', 'Todavía no hay documentos.')}</FilaVacia>}
             {cat.documentos.map((d, i) => (
               <tr key={d.id} className={claseFila(i, { seleccionada: d.id === doc.id })}>

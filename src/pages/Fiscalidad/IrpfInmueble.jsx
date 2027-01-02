@@ -21,10 +21,10 @@ import CampoFecha from '../../components/UI/CampoFecha';
 import { apiFetch, authHeaders } from '../../services/api';
 import { useTmTr } from '../../contexts/TmTrContext';
 import { Panel, AvisoError, CLASE_INPUT, BotonFila, VentanaModal } from '../../components/UI/TemaPagina';
-import { formatImporte, textoAImporte } from '../../utils/format';
+import { formatImporte, textoAImporte, formatFechaDocumento } from '../../utils/format';
 import VentanaCarga from '../../components/UI/VentanaCarga';
 
-const fechaEs = (f) => (f ? String(f).slice(0, 10).split('-').reverse().join('/') : '');
+const fechaEs = formatFechaDocumento;
 // Punto de millares también en los miles (es-ES no lo pone en 4 cifras sin 'always'): 7.033,86 (08/12/2026).
 const NUM = new Intl.NumberFormat('es-ES', { minimumFractionDigits: 2, maximumFractionDigits: 2, useGrouping: 'always' });
 const ENTERO = new Intl.NumberFormat('es-ES', { maximumFractionDigits: 0, useGrouping: 'always' });
@@ -759,7 +759,7 @@ function Comentarios({ nota, t, onGuardar }) {
       </label>
       <div className="mt-2 flex flex-wrap items-center justify-between gap-3 text-xs font-bold">
         <span className="select-text">
-          {cambiado ? t('sin_guardar', 'Cambios sin guardar') : (cuando ? t('guardado_el', 'Guardado el {f}').replace('{f}', `${cuando.slice(8, 10)}/${cuando.slice(5, 7)}/${cuando.slice(0, 4)} ${cuando.slice(11, 16)}`) : '')}
+          {cambiado ? t('sin_guardar', 'Cambios sin guardar') : (cuando ? t('guardado_el', 'Guardado el {f}').replace('{f}', `${cuando.slice(8, 10)}-${cuando.slice(5, 7)}-${cuando.slice(0, 4)} ${cuando.slice(11, 16)}`) : '')}
         </span>
         <Button size="sm" onClick={guardar} disabled={!cambiado} loading={guardando}>{t('guardar', 'Guardar')}</Button>
       </div>
@@ -1251,7 +1251,6 @@ export default function IrpfInmueble({ piso, anio, vista, onAnio }) {
         const orden = [...grupos.keys()].sort((a, b) => (a === 'SIN' ? 1 : b === 'SIN' ? -1 : a.localeCompare(b)));
         const casilla = (k) => (datos.casillas || []).find((c) => c.codigo === k);
         const origenTxt = (o) => ({ propia: t('casillas_origen_propia', 'Propia de la factura'), carpeta: t('casillas_origen_carpeta', 'De su carpeta'), amortizacion: t('casillas_origen_amort', 'Amortización') }[o] || o);
-        const fecha = (f) => (f ? String(f).slice(0, 10).split('-').reverse().join('/') : '');
         return (
           <div className="space-y-4">
             <p className="text-sm font-bold select-text">{t('casillas_ayuda', 'Cada documento, en la casilla donde suma. la columna con el nombre del titular es lo que le aporta (su parte) y «Total», el importe de la factura; en las casillas PDA la declaración aplica después los días alquilados, y en la 0105 y la 0106 el tope de ingresos.')}</p>
@@ -1285,7 +1284,7 @@ export default function IrpfInmueble({ piso, anio, vista, onAnio }) {
                             <td className="px-2 py-1 text-right font-mono">{formatImporte(d.importe, '')}</td>
                             <td className="px-2 py-1">{d.carpeta || ''}</td>
                             <td className="px-2 py-1">{origenTxt(d.origen)}</td>
-                            <td className="px-4 py-1 font-mono">{fecha(d.fecha)}</td>
+                            <td className="px-4 py-1 font-mono">{formatFechaDocumento(d.fecha)}</td>
                           </tr>
                         ))}
                         <tr className="bg-table-row text-on-table-row border-t-2 border-current font-black">
@@ -1418,7 +1417,7 @@ export default function IrpfInmueble({ piso, anio, vista, onAnio }) {
                           <p className="text-xs font-black select-text">{t('pda_facturas', 'Cada gasto: proporcional a los días (anual) o entero (puntual)')}</p>
                           {c.facturas_pda.map((f) => (
                             <div key={f.archivo_id} className="flex flex-nowrap items-center gap-3 py-0.5">
-                              <span className="min-w-0 flex-1 text-xs select-text">{f.nombre}{f.fecha ? ` · ${String(f.fecha).split('-').reverse().join('/')}` : ''}</span>
+                              <span className="min-w-0 flex-1 text-xs select-text">{f.nombre}{f.fecha ? ` · ${formatFechaDocumento(f.fecha)}` : ''}</span>
                               <span className="shrink-0 font-mono text-xs select-text">{formatImporte(f.importe, '')}</span>
                               <span className="w-44 shrink-0">
                                 <SelectLista value={f.pda === 0 ? '0' : '1'} onChange={(v) => cambiarPda(f.archivo_id, v)} disabled={guardando}

@@ -14,6 +14,7 @@ import {
 import DataTable from '../components/UI/DataTable';
 import Button from '../components/UI/Button';
 import Tabs from '../components/UI/Tabs';
+import { formatFechaHora } from '../utils/format';
 
 // ============================================================================
 // CONSTANTES
@@ -45,7 +46,7 @@ const MOCK_USERS = [
 // HELPERS
 // ============================================================================
 
-const fmtDate = (d) => d ? new Date(d).toLocaleString('es-ES', { day:'2-digit', month:'2-digit', year:'numeric', hour:'2-digit', minute:'2-digit' }) : '—';
+const fmtDate = (d) => formatFechaHora(d) || '—';
 const badgeCls = 'bg-surface2 text-on-surface2 border border-border';
 
 // ============================================================================

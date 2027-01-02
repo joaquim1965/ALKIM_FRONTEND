@@ -24,7 +24,7 @@ import Button from '../../components/UI/Button';
 import { apiFetch, authHeaders } from '../../services/api';
 import { useTmTr } from '../../contexts/TmTrContext';
 import { useStore } from '../../hooks/useStore';
-import { formatTamano } from '../../utils/format';
+import { formatTamano, formatFechaDocumento, formatFechaHora } from '../../utils/format';
 import {
   CabeceraPagina, Panel, Campo, AvisoError, Ayuda, SinDato, CLASE_INPUT, TablaTema, claseFila, TD, FilaVacia, BotonFila, MICRO, VentanaModal,
 } from '../../components/UI/TemaPagina';
@@ -42,15 +42,8 @@ const APARTADOS = ['globales', 'entidades', 'propiedades'];
 // plantillas para elegir los tipos que se deseen.
 // Globales (03/12/2026): plantilla propia de los documentos que no son de nadie (objeto «global»).
 const PLANTILLAS = [{ clave: 'globales', tabla: 'global', sinObligatorio: true }, { clave: 'entidades', tabla: 'm_company', sinObligatorio: true }, { clave: 'propiedades', tabla: 'im_property', sinObligatorio: true }];
-const fecha = (v) => (v ? String(v).slice(0, 10) : '');
-/** Fecha y hora locales «dd/mm/aaaa hh:mm» (el servidor la manda en UTC). */
-const fechaHoraLocal = (v) => {
-  if (!v) return '';
-  const d = new Date(v);
-  if (Number.isNaN(d.getTime())) return String(v);
-  const p2 = (n) => String(n).padStart(2, '0');
-  return `${p2(d.getDate())}/${p2(d.getMonth() + 1)}/${d.getFullYear()} ${p2(d.getHours())}:${p2(d.getMinutes())}`;
-};
+/** Fecha y hora locales «dd-mm-aaaa hh:mm» (el servidor la manda en UTC). */
+const fechaHoraLocal = (v) => formatFechaHora(v);
 const tamano = formatTamano;
 
 async function pedir(url, opciones = {}) {
@@ -279,7 +272,7 @@ export default function ExploradorArchivosPage() {
                   <td className={TD}>{nombreCat(a.categoria_codigo, a.categoria_nombre)}</td>
                   <td className={TD}>{a.entidad_nombre || <SinDato />}</td>
                   <td className={`${TD} font-mono text-xs`}>{a.origen_tabla} {a.origen_id ?? ''}</td>
-                  <td className={`${TD} font-mono`}>{fecha(a.fecha_documento) || fecha(a.fecha_alta)}</td>
+                  <td className={`${TD} font-mono`}>{formatFechaDocumento(a.fecha_documento || a.fecha_alta)}</td>
                   <td className={`${TD} text-right font-mono`}>{tamano(a.tamanyo_bytes)}</td>
                 </tr>
               ))}
@@ -323,7 +316,7 @@ export default function ExploradorArchivosPage() {
                   <td className={TD}><FileText size={14} className="mr-2 inline" />{o.key.slice(prefijo.length)}</td>
                   <td className={TD} />
                   <td className={`${TD} text-right font-mono`}>{tamano(o.size)}</td>
-                  <td className={`${TD} font-mono`}>{fecha(o.lastModified)}</td>
+                  <td className={`${TD} font-mono`}>{formatFechaDocumento(o.lastModified)}</td>
                   <td className={TD}>{o.archivo ? `${o.archivo.origen_tabla} ${o.archivo.origen_id ?? ''}${Number(o.archivo.activo) === -1 ? ` · ${t('en_papelera', 'en la papelera')}` : ''}` : t('no_indexado', 'no')}</td>
                 </tr>
               ))}

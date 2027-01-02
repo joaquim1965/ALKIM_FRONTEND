@@ -22,7 +22,7 @@ import { CAMPOS_FICHA } from './LecturaNotaSimple';
 import { apiFetch, authHeaders } from '../../services/api';
 import { useTmTr } from '../../contexts/TmTrContext';
 import CampoFecha from '../../components/UI/CampoFecha';
-import { formatImporte, textoAImporte } from '../../utils/format';
+import { formatImporte, textoAImporte, formatFechaDocumento } from '../../utils/format';
 
 async function pedir(url, opciones = {}) {
   const r = await apiFetch(url, { ...opciones, headers: { ...authHeaders(), 'Content-Type': 'application/json' } });
@@ -39,7 +39,7 @@ const CAMPOS = [
   { c: 'anyo_valor_catastral', nombre: 'Año del valor catastral', tipo: 'numero' },
   ...CAMPOS_FICHA,
 ];
-const fechaEs = (f) => (f ? String(f).slice(0, 10).split('-').reverse().join('/') : '—');
+const fechaEs = (f) => formatFechaDocumento(f) || '—';
 
 export default function LecturaCompraventa({ propiedadId, archivo, posicion, onCerrar, onAplicado }) {
   const { t } = useTmTr('Propiedades');

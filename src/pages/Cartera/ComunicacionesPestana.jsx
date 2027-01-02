@@ -24,6 +24,7 @@ import { useTmTr } from '../../contexts/TmTrContext';
 import {
   Campo, AvisoError, AvisoOk, CLASE_INPUT, Recuadro, claseFila, BotonFila, BotonAnadir, MICRO,
 } from '../../components/UI/TemaPagina';
+import { formatFechaDocumento } from '../../utils/format';
 
 export async function pedir(url, opciones = {}) {
   const json = opciones.body && !(opciones.body instanceof FormData);
@@ -35,7 +36,7 @@ export async function pedir(url, opciones = {}) {
 
 export const CANALES = [['WHATSAPP', 'WhatsApp'], ['EMAIL', 'Email'], ['LLAMADA', 'Llamada'], ['PRESENCIAL', 'En persona'], ['CARTA', 'Carta'], ['OTRO', 'Otro']];
 export const SENTIDOS = [['RECIBIDA', 'Recibida'], ['ENVIADA', 'Enviada']];
-export const fechaEs = (f) => (f ? String(f).slice(0, 10).split('-').reverse().join('/') : '');
+export const fechaEs = formatFechaDocumento;
 const hoy = () => new Date().toLocaleDateString('sv-SE');
 const CATEGORIA = 'COMUNICACION_ADJUNTO';
 /** Enviada Sí → estado RESUELTA y sentido ENVIADA; No → ABIERTA y RECIBIDA (27/10/2026). */

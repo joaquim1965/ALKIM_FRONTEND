@@ -18,6 +18,7 @@ import Dropdown from '../UI/Dropdown';
 import Tabs from '../UI/Tabs';
 import Input from '../UI/Input';
 import UserSettings from '../../pages/UserSettings';
+import { formatFechaHora } from '../../utils/format';
 
 // --- CONSTANTES ---
 const ROL_MAP = { 0: 'Invitado', 1: 'Usuario', 2: 'Admin', 3: 'SuperAdmin' };
@@ -28,7 +29,7 @@ const STATUS_CFG = {
     1: { label: 'Inactivo', color: 'bg-disabled', icon: <Ban size={14} /> },
 };
 
-const fmtDate = (d) => d ? new Date(d).toLocaleString('es-ES', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '—';
+const fmtDate = (d) => formatFechaHora(d) || '—';
 const badgeCls = 'bg-surface2 text-on-surface2 border border-border';
 
 const UserListStyled = ({

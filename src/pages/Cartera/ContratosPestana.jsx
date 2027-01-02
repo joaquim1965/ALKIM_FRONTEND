@@ -22,7 +22,7 @@ import { Ban, Pencil } from 'lucide-react';
 import Button from '../../components/UI/Button';
 import { apiFetch, authHeaders } from '../../services/api';
 import { useTmTr } from '../../contexts/TmTrContext';
-import { formatImporte } from '../../utils/format';
+import { formatImporte, formatFechaDocumento } from '../../utils/format';
 import {
   Campo, Casilla, AvisoError, Ayuda, SinDato, CLASE_INPUT, Recuadro, TablaTema, claseFila, TD, BotonFila, BotonAnadir, FilaVacia, VentanaModal,
 } from '../../components/UI/TemaPagina';
@@ -32,14 +32,9 @@ import InputNumero from '../../components/UI/InputNumero';
 
 const hoy = () => new Date().toISOString().slice(0, 10);
 const euros = (v) => (v == null || v === '' ? null : formatImporte(v, ''));
-const fechaEs = (f) => (f ? f.split('-').reverse().join('/') : null);
+const fechaEs = formatFechaDocumento;
 // Fecha de nacimiento del inquilino (15/12/2026): «AAAA-MM-DD» o la fecha completa que manda el servidor (hora local).
-const fechaNac = (f) => {
-  if (!f) return null;
-  if (/^\d{4}-\d{2}-\d{2}$/.test(String(f))) return fechaEs(String(f));
-  const d = new Date(f);
-  return Number.isNaN(d.getTime()) ? null : `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}/${d.getFullYear()}`;
-};
+const fechaNac = formatFechaDocumento;
 const VACIO = {
   espacios: [], eleccion: '', modalidad_id: '', explotacion: 'TITULARES', arrendador_id: '', tipo_id: '', fecha_inicio: hoy(), fecha_fin: '',
   renta_mensual: '', dia_pago: 1, forma_pago: 'TRANSFERENCIA', fianza_importe: '', fianza_depositada_en: '', fianza_devuelta: '', fianza_liquidada_anio: '', tercero_id: '',

@@ -13,6 +13,7 @@ import { AvisoAtencion, AvisoError, Campo, CLASE_INPUT, MICRO } from '../UI/Tema
 import { VentanaEmergente } from '../UI/ZonaArchivos';
 import { apiFetch, authHeaders } from '../../services/api';
 import { useTmTr } from '../../contexts/TmTrContext';
+import { claveNueva, useClavesFila } from '../../hooks/useClavesFila';
 
 const MAX_FOTOS = 30; const LADO = 1200;
 const cambiarEn = (l, i, v) => l.map((x, n) => (n === i ? { ...x, ...v } : x));
@@ -38,19 +39,22 @@ const Accion = ({ icono, titulo, onClick, disabled = false }) => (
 function Lista({ titulo, valor, filas, onFilas, bloqueado, t }) {
   const raiz = useRef(null); const [foco, setFoco] = useState(null);
   useEffect(() => { if (foco === null) return; raiz.current?.querySelectorAll('input[data-nombre]')[foco]?.focus(); setFoco(null); }, [foco]);
-  const anadir = (i) => { onFilas([...filas.slice(0, i), { nombre: '', valor: '' }, ...filas.slice(i)]); setFoco(i); };
+  const [claves, setClaves] = useClavesFila(filas.length);
+  const anadir = (i) => { setClaves((k) => [...k.slice(0, i), claveNueva(), ...k.slice(i)]); onFilas([...filas.slice(0, i), { nombre: '', valor: '' }, ...filas.slice(i)]); setFoco(i); };
+  const cambiarSitio = (i, d) => { setClaves((k) => mover(k, i, d)); onFilas(mover(filas, i, d)); };
+  const quitar = (i) => { setClaves((k) => k.filter((_, n) => n !== i)); onFilas(filas.filter((_, n) => n !== i)); };
   return (
     <div ref={raiz} className="overflow-hidden rounded-xl border border-border">
       <table className="w-full border-collapse text-left text-sm">
         <thead><tr className="bg-table-header text-on-table-header">{!bloqueado && <th className={`w-px whitespace-nowrap px-2 py-2 ${MICRO}`}><span className="flex items-center justify-between gap-1">{t('acciones', 'Acciones')}<Accion icono={<ListPlus size={18} />} titulo={`${t('inv_anadir_a', 'Añadir a')} ${titulo}`} onClick={() => anadir(filas.length)} /></span></th>}<th className={`w-full px-2 py-2 ${MICRO}`}>{titulo}</th><th className={`px-2 py-2 ${MICRO}`}>{valor}</th></tr></thead>
         <tbody>
           {filas.map((f, i) => (
-            <tr key={i} className={i % 2 ? 'bg-table-row-striped text-on-table-row-striped' : 'bg-table-row text-on-table-row'}>
+            <tr key={claves[i]} className={i % 2 ? 'bg-table-row-striped text-on-table-row-striped' : 'bg-table-row text-on-table-row'}>
               {!bloqueado && <td className="whitespace-nowrap py-1 pl-2 pr-1"><span className="flex items-center [&_button]:px-px">
-                <Accion icono={<ArrowUp size={16} />} titulo={`${t('subir', 'Subir')} ${f.nombre}`} disabled={i === 0} onClick={() => onFilas(mover(filas, i, -1))} />
-                <Accion icono={<ArrowDown size={16} />} titulo={`${t('bajar', 'Bajar')} ${f.nombre}`} disabled={i === filas.length - 1} onClick={() => onFilas(mover(filas, i, 1))} />
+                <Accion icono={<ArrowUp size={16} />} titulo={`${t('subir', 'Subir')} ${f.nombre}`} disabled={i === 0} onClick={() => cambiarSitio(i, -1)} />
+                <Accion icono={<ArrowDown size={16} />} titulo={`${t('bajar', 'Bajar')} ${f.nombre}`} disabled={i === filas.length - 1} onClick={() => cambiarSitio(i, 1)} />
                 <Accion icono={<Plus size={16} />} titulo={`${t('inv_debajo', 'Añadir debajo de')} ${f.nombre}`} onClick={() => anadir(i + 1)} />
-                <Accion icono={<Trash2 size={16} />} titulo={`${t('quitar', 'Quitar')} ${f.nombre}`} onClick={() => onFilas(filas.filter((_, n) => n !== i))} />
+                <Accion icono={<Trash2 size={16} />} titulo={`${t('quitar', 'Quitar')} ${f.nombre}`} onClick={() => quitar(i)} />
               </span></td>}
               <td className="px-2 py-1"><input data-nombre="" aria-label={`${titulo}, ${i + 1}`} disabled={bloqueado} maxLength={150} autoComplete="off" className="input-base w-full px-2 py-1.5 text-sm font-bold" value={f.nombre} onChange={(e) => onFilas(cambiarEn(filas, i, { nombre: e.target.value }))} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); anadir(i + 1); } }} /></td>
               <td className="px-2 py-1"><input aria-label={`${valor}: ${f.nombre}`} disabled={bloqueado} maxLength={60} autoComplete="off" className="input-base w-36 px-2 py-1.5 text-sm" value={f.valor} onChange={(e) => onFilas(cambiarEn(filas, i, { valor: e.target.value }))} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); anadir(i + 1); } }} /></td>

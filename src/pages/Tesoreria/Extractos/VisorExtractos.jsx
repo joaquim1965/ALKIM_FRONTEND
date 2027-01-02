@@ -151,7 +151,7 @@ const VisorExtractos = ({ modo, onClose }) => {
                 ni al seleccionar. */}
             <div className="flex w-80 shrink-0 flex-col overflow-hidden rounded-3xl border border-border bg-surface2">
               <div className="overflow-y-auto custom-scrollbar">
-                <table className="w-full border-collapse text-left">
+                <table className="w-full border-collapse text-left" data-marca-propia>
                   <thead>
                     <tr className="bg-table-header text-on-table-header">
                       <th className="px-5 py-4 text-[11px] font-black uppercase tracking-widest">

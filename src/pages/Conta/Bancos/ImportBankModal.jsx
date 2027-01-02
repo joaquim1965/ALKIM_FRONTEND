@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import Papa from 'papaparse';
 import { UploadCloud, X, AlertCircle } from 'lucide-react';
 import Button from '../../../components/UI/Button';
-import { formatImporte } from '../../../utils/format';
+import { formatImporte, formatFechaDocumento } from '../../../utils/format';
 
 const ImportBankModal = ({ isOpen, onClose, onImport, cuentas }) => {
     const [file, setFile] = useState(null);
@@ -139,7 +139,7 @@ const ImportBankModal = ({ isOpen, onClose, onImport, cuentas }) => {
                                 <tbody>
                                     {preview.map((r, i) => (
                                         <tr key={i} className="bg-table-row text-on-table-row transition-colors duration-100 hover:bg-table-row-hover hover:text-on-table-row-hover">
-                                            <td className="p-2 truncate max-w-[100px]">{r.fecha}</td>
+                                            <td className="p-2 truncate max-w-[100px]">{formatFechaDocumento(r.fecha)}</td>
                                             <td className="p-2 truncate max-w-[200px]">{r.concepto || r.descripcion}</td>
                                             <td className="p-2 text-right">
                                                 {formatImporte(r.importe)}

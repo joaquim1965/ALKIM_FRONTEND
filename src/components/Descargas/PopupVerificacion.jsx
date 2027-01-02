@@ -14,10 +14,11 @@ import { apiFetch, authHeaders } from '../../services/api';
 import { useStore } from '../../hooks/useStore';
 import { useTmTr } from '../../contexts/TmTrContext';
 import { VentanaModal } from '../UI/TemaPagina';
+import { formatFechaDocumento } from '../../utils/format';
 
 const LLAVE_VISTO = 'alkim.verificacion.vista';
 const CADA = 60 * 1000;
-const fechaEs = (iso) => (iso ? iso.slice(0, 10).split('-').reverse().join('/') : '');
+const fechaEs = formatFechaDocumento;
 const euros = (n) => `${Number(n).toLocaleString('es-ES', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} €`;
 
 const PopupVerificacion = () => {

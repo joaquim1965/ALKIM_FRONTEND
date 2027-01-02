@@ -3,7 +3,7 @@ import { BadgeEuro, Plus, Trash2, Calendar, Percent, CreditCard, Landmark, Alert
 import Button from '../../../components/UI/Button';
 import { useTmTr } from '../../../contexts/TmTrContext';
 import bancosService from '../../../services/bancosService';
-import { formatImporte } from '../../../utils/format';
+import { formatImporte, formatFechaDocumento } from '../../../utils/format';
 import CampoFecha from '../../../components/UI/CampoFecha';
 import InputNumero from '../../../components/UI/InputNumero';
 
@@ -226,7 +226,7 @@ const PrestamosTab = () => {
                                                 <Percent size={12}/> {p.tipo_interes}%
                                             </span>
                                             <span className="flex items-center gap-1 font-mono">
-                                                <Calendar size={12}/> {new Date(p.fecha_inicio).toLocaleDateString()}
+                                                <Calendar size={12}/> {formatFechaDocumento(p.fecha_inicio)}
                                             </span>
                                         </div>
                                     </div>

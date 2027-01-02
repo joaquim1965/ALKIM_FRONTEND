@@ -19,17 +19,18 @@ import { FolderOpen, Download, Eye, ChevronDown, ChevronRight, Landmark, Receipt
 import Button from '../../components/UI/Button';
 import Tabs from '../../components/UI/Tabs';
 import IrpfInmueble from './IrpfInmueble';
+import AyudaIrpf from './AyudaIrpf';
 import SelectLista from '../../components/UI/SelectLista';
 import { apiFetch, authHeaders } from '../../services/api';
 import { useTmTr } from '../../contexts/TmTrContext';
 import { conEspera } from '../../utils/cursorEspera';
 import VisorOffice, { esOffice } from '../../components/Documentos/VisorOffice';
-import { formatTamano, formatImporte } from '../../utils/format';
+import { formatTamano, formatImporte, formatFechaDocumento } from '../../utils/format';
 import {
   CabeceraPagina, Panel, CabeceraPanel, AvisoError, SinDato, CLASE_INPUT, TablaTema, claseFila, TD, BotonFila, FilaVacia,
 } from '../../components/UI/TemaPagina';
 
-const fechaEs = (f) => (f ? String(f).slice(0, 10).split('-').reverse().join('/') : '');
+const fechaEs = formatFechaDocumento;
 const ANIO_ACTUAL = new Date().getFullYear();
 // Las declaraciones empiezan en 2023 (08/12/2026, petición del usuario: el primer piso, MR, se compró en 2023).
 const PRIMER_ANIO = 2023;
@@ -404,7 +405,7 @@ export default function DocumentosIrpfPage() {
   return (
     <div className="mx-auto max-w-6xl space-y-6">
       {visorOffice && <VisorOffice archivo={visorOffice} t={t} onCerrar={() => setVisorOffice(null)} onDescargar={() => bajarFactura({ archivo_id: visorOffice.id })} />}
-      <CabeceraPagina icono={<FolderOpen size={24} />} titulo={t('titulo', 'Documentos IRPF')}
+      <CabeceraPagina icono={<FolderOpen size={24} />} titulo={t('titulo', 'Documentos IRPF')} trasTitulo={<AyudaIrpf />}
         subtitulo={t('subtitulo', 'Los documentos de soporte de la Renta de un piso y un año, por si los pide Hacienda.')} />
 
       <div className="flex flex-wrap items-center gap-4">

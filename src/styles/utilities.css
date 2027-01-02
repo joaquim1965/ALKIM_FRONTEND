@@ -1032,3 +1032,27 @@ tbody > tr[data-marcada="1"] > td,
   background-color: var(--color-table-row-selected) !important;
   color: var(--color-on-table-row-selected) !important;
 }
+
+/* Filas marcadas con Ctrl+clic o Ctrl+Intro en Conciliaciones (28/12/2026, petición del usuario): mismo fondo que la fila
+   elegida. Atributo propio (data-multi) porque filaMarcada.js solo deja una data-marcada por tabla.
+   data-elegida (31/12/2026): la fila elegida de una tabla con data-marca-propia; la pone la propia página. */
+tbody > tr[data-elegida="1"],
+tbody > tr[data-elegida="1"] > td,
+tbody > tr[data-multi="1"],
+tbody > tr[data-multi="1"] > td {
+  background-color: var(--color-table-row-selected) !important;
+  color: var(--color-on-table-row-selected) !important;
+}
+
+/* Estrella de «conciliado» (31/12/2026, petición del usuario): azul del tema; en el tema oscuro, sobre fondo oscuro (fila
+   alterna, roja o verde de Conciliaciones, fila bajo el ratón o panel), el amarillo del tema. La fila marcada es clara: vuelve a azul. */
+.estrella-conciliada {
+  fill: var(--color-primary);
+}
+:root[data-theme="dark"] :is(.bg-table-row-striped, .bg-destructive, .bg-success, .fila-tema:hover, tbody > tr:hover) .estrella-conciliada,
+:root[data-theme="dark"] .estrella-en-panel {
+  fill: var(--color-warning-border);
+}
+:root[data-theme="dark"] :is([data-marcada="1"], [data-elegida="1"], [data-multi="1"], .bg-table-row-selected) .estrella-conciliada {
+  fill: var(--color-primary) !important;
+}

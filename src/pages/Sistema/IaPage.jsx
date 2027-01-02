@@ -16,6 +16,7 @@ import { useTmTr } from '../../contexts/TmTrContext';
 import {
   CabeceraPagina, Panel, CabeceraPanel, Campo, Casilla, AvisoError, AvisoOk, SinDato, CLASE_INPUT, TablaTema, claseFila, TD, BotonFila, FilaVacia,
 } from '../../components/UI/TemaPagina';
+import { formatFechaHora } from '../../utils/format';
 
 async function pedir(url, opciones = {}) {
   const r = await apiFetch(url, { ...opciones, headers: { ...authHeaders(), ...(opciones.body ? { 'Content-Type': 'application/json' } : {}) } });
@@ -50,7 +51,7 @@ const SIN_SALDO = /saldo|cr[eé]dito|credit|quota|billing|insufficient|exceeded|
 
 const VACIO = { nombre: '', proveedor: 'GOOGLE', modelo: 'gemini-3.8-flash', url_claves: 'https://aistudio.google.com/apikey', clave: '', activo: true, por_defecto: false, precio_entrada: '', precio_salida: '' };
 const precioTxt = (v) => (v == null || v === '' ? '' : String(Number(v)).replace('.', ','));
-const fechaHora = (v) => (v ? new Date(v).toLocaleString('es-ES', { dateStyle: 'short', timeStyle: 'short' }) : null);
+const fechaHora = (v) => (v ? formatFechaHora(v) : null);
 
 export default function IaPage() {
   const { t } = useTmTr('Ia');

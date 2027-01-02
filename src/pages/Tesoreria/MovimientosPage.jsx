@@ -8,6 +8,7 @@ import { useStore } from '../../hooks/useStore';
 import { useTmTr } from '../../contexts/TmTrContext';
 import CampoFecha from '../../components/UI/CampoFecha';
 import { anchoLista, ANCHO_FECHA } from '../../utils/anchoLista';
+import { formatFechaDocumento } from '../../utils/format';
 
 // Millares con punto, siempre: `useGrouping: 'always'` (ver utils/format.js).
 const money = (value, currency = 'EUR') => new Intl.NumberFormat('es-ES', {
@@ -60,7 +61,7 @@ export default function MovimientosPage() {
   // Asistente (24/12/2026): el movimiento abierto en detalle es «este» para la IA.
   const setFilaAsistente = useStore((x) => x.setFilaAsistente);
   useEffect(() => {
-    setFilaAsistente(selected ? { tipo: 'movimiento', id: selected.id, texto: `Movimiento ${String(selected.fecha || '').slice(0, 10)} · ${selected.importe} € · ${selected.cuenta_alias || ''} · ${String(selected.concepto_bancario || '').slice(0, 90)}` } : null);
+    setFilaAsistente(selected ? { tipo: 'movimiento', id: selected.id, texto: `Movimiento ${formatFechaDocumento(selected.fecha)} · ${selected.importe} € · ${selected.cuenta_alias || ''} · ${String(selected.concepto_bancario || '').slice(0, 90)}` } : null);
   }, [selected, setFilaAsistente]);
   useEffect(() => () => setFilaAsistente(null), [setFilaAsistente]);
   const empresaActiva = useEmpresaActiva();
@@ -274,7 +275,7 @@ export default function MovimientosPage() {
               <thead><tr className="bg-table-header text-on-table-header text-xs uppercase tracking-wider"><th className="p-3">{t('col_date')}</th><th className="p-3">{t('col_detail')}</th><th className="p-3">{t('col_bank')}</th><th className="p-3">{t('col_concept')}</th><th className="p-3 text-right">{t('col_amount')}</th><th className="p-3 text-right">{t('col_balance')}</th><th className="p-3">{t('col_reference')}</th><th className="p-3 text-center">{t('col_status')}</th></tr></thead>
               <tbody>{visibles.map((item, i) => <tr key={item.id} className={`text-sm transition-colors duration-100 hover:bg-table-row-hover hover:text-on-table-row-hover ${i % 2 === 1 ? 'bg-table-row-striped text-on-table-row-striped' : 'bg-table-row text-on-table-row'}`}>
                 {/* La fecha, primera columna (24/12/2026, petición del usuario). */}
-                <td className="whitespace-nowrap p-3">{new Date(item.fecha).toLocaleDateString('es-ES')}</td>
+                <td className="whitespace-nowrap p-3">{formatFechaDocumento(item.fecha)}</td>
                 {/* 23/12/2026, norma del usuario: el icono (y su marco) del mismo color que el texto de la fila, sea cual sea la fila. */}
                 <td className="p-3"><button type="button" className="inline-flex items-center rounded-md border border-current bg-transparent px-2 py-1 text-current hover:opacity-80" title={t('view_detail')} aria-label={t('view_detail')} onClick={() => setSelected(item)}><Eye size={16} aria-hidden="true" /></button></td>
                 {/* «Bco/Cta»: abreviatura de la entidad y alias de la cuenta,
@@ -300,7 +301,7 @@ export default function MovimientosPage() {
 
       {selected && <div className="fixed inset-0 z-50 flex items-center justify-center bg-modal-backdrop/70 p-4" role="dialog" aria-modal="true" aria-label={t('detail_title')}>
         <Card className="w-full max-w-xl p-6 shadow-xl"><div className="mb-4 flex items-start justify-between"><div><h2 className="text-xl font-bold text-on-surface1">{t('detail_title')}</h2><p className="text-sm text-on-surface1">{selected.cuenta_alias} · {selected.banco_nombre}</p></div><Button variant="ghost" title={t('close_detail')} onClick={() => setSelected(null)}><X size={20} /></Button></div>
-          <dl className="grid grid-cols-2 gap-4 text-on-surface1"><div><dt className="text-xs uppercase">{t('col_date')}</dt><dd className="font-bold">{new Date(selected.fecha).toLocaleDateString('es-ES')}</dd></div><div><dt className="text-xs uppercase">{t('col_amount')}</dt><dd className={`font-mono font-bold ${Number(selected.importe) < 0 ? 'text-destructive-text' : 'text-on-surface1'}`}>{money(selected.importe, selected.moneda)}</dd></div><div className="col-span-2"><dt className="text-xs uppercase">{t('col_concept')}</dt><dd className="font-semibold">{selected.concepto_bancario}</dd></div><div><dt className="text-xs uppercase">{t('col_reference')}</dt><dd>{selected.referencia || t('reference_missing')}</dd></div><div><dt className="text-xs uppercase">{t('detail_balance_after')}</dt><dd className="font-mono">{selected.saldo_posterior == null ? t('value_missing') : money(selected.saldo_posterior, selected.moneda)}</dd></div><div><dt className="text-xs uppercase">{t('col_status')}</dt><dd>{(selected.conciliado || 'NO') === 'NO' ? t('status_pending_long') : t('status_reconciled')}</dd></div><div><dt className="text-xs uppercase">{t('detail_import')}</dt><dd>{selected.importacion_id ? `#${selected.importacion_id}` : t('import_missing')}</dd></div></dl>
+          <dl className="grid grid-cols-2 gap-4 text-on-surface1"><div><dt className="text-xs uppercase">{t('col_date')}</dt><dd className="font-bold">{formatFechaDocumento(selected.fecha)}</dd></div><div><dt className="text-xs uppercase">{t('col_amount')}</dt><dd className={`font-mono font-bold ${Number(selected.importe) < 0 ? 'text-destructive-text' : 'text-on-surface1'}`}>{money(selected.importe, selected.moneda)}</dd></div><div className="col-span-2"><dt className="text-xs uppercase">{t('col_concept')}</dt><dd className="font-semibold">{selected.concepto_bancario}</dd></div><div><dt className="text-xs uppercase">{t('col_reference')}</dt><dd>{selected.referencia || t('reference_missing')}</dd></div><div><dt className="text-xs uppercase">{t('detail_balance_after')}</dt><dd className="font-mono">{selected.saldo_posterior == null ? t('value_missing') : money(selected.saldo_posterior, selected.moneda)}</dd></div><div><dt className="text-xs uppercase">{t('col_status')}</dt><dd>{(selected.conciliado || 'NO') === 'NO' ? t('status_pending_long') : t('status_reconciled')}</dd></div><div><dt className="text-xs uppercase">{t('detail_import')}</dt><dd>{selected.importacion_id ? `#${selected.importacion_id}` : t('import_missing')}</dd></div></dl>
         </Card>
       </div>}
     </div>

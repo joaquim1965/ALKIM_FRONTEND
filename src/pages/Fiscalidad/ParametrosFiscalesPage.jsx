@@ -15,6 +15,7 @@ import { apiFetch, authHeaders } from '../../services/api';
 import { useTmTr } from '../../contexts/TmTrContext';
 import { useStore } from '../../hooks/useStore';
 import { textoAImporte } from '../../utils/format';
+import { claveNueva } from '../../hooks/useClavesFila';
 import {
   CabeceraPagina, Panel, CabeceraPanel, AvisoError, AvisoOk, CLASE_INPUT, TablaTema, claseFila, TD, BotonFila, MICRO, Ayuda,
 } from '../../components/UI/TemaPagina';
@@ -50,7 +51,7 @@ export default function ParametrosFiscalesPage() {
   const cargar = useCallback(async () => {
     try {
       const { data } = await pedir('/fiscal/parametros');
-      setValores(Object.fromEntries(Object.entries(data.valores).map(([k, l]) => [k, l.map((x) => ({ desde: String(x.desde), valor: String(x.valor).replace('.', ',') }))])));
+      setValores(Object.fromEntries(Object.entries(data.valores).map(([k, l]) => [k, l.map((x) => ({ clave: claveNueva(), desde: String(x.desde), valor: String(x.valor).replace('.', ',') }))])));
       setDef(data.definicion || {}); setCambiado(false);
     } catch (e) { setError(e.message); }
   }, []);
@@ -61,7 +62,7 @@ export default function ParametrosFiscalesPage() {
     setValores((x) => {
       const ultimo = x[p][x[p].length - 1];
       const desde = Math.max(ahora + 1, Number(ultimo?.desde || 0) + 1);
-      return { ...x, [p]: [...x[p], { desde: String(desde), valor: ultimo?.valor || '' }] };
+      return { ...x, [p]: [...x[p], { clave: claveNueva(), desde: String(desde), valor: ultimo?.valor || '' }] };
     });
     setCambiado(true); setAviso('');
   };
@@ -108,7 +109,7 @@ export default function ParametrosFiscalesPage() {
                   <Ayuda>{t(`a_${p}`, ayuda)}</Ayuda>
                   <TablaTema columnas={[{ texto: t('desde', 'Desde el año') }, { texto: `${t('valor', 'Valor')} (${unidad})`, derecha: true }, { texto: '' }]}>
                     {lista.map((x, i) => (
-                      <tr key={i} className={claseFila(i)}>
+                      <tr key={x.clave} className={claseFila(i)}>
                         <td className={TD}>
                           {i === 0
                             ? <span className="font-bold">{t('siempre', 'Desde siempre')}</span>

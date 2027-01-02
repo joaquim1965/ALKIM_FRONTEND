@@ -11,7 +11,7 @@
  * Lógica en BACKEND/services/conciliaciones.js.
  */
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { RefreshCw, Sparkles, Check, X, Pencil, ListChecks, Square, SquareX, Star, ChevronUp, ChevronDown, ChevronsUpDown, ArrowLeftRight } from 'lucide-react';
+import { RefreshCw, Sparkles, Check, X, Pencil, ListChecks, Square, SquareX, Star, ChevronUp, ChevronDown, ChevronsUpDown, ArrowLeftRight, Info } from 'lucide-react';
 import { Button, Spinner } from '../../components/UI';
 import { Modal } from '../../components/UI/Modal';
 import { BotonAnadir } from '../../components/UI/TemaPagina';
@@ -22,8 +22,8 @@ import { apiFetch, authHeaders } from '../../services/api';
 import bancosService from '../../services/bancosService';
 import useEmpresaActiva from '../../hooks/useEmpresaActiva';
 import { useTmTr } from '../../contexts/TmTrContext';
-import { formatImporte, formatFechaCorta, textoAImporte } from '../../utils/format';
-import { CASILLAS_IRPF } from '../../utils/casillasIrpf';
+import { formatImporte, formatFechaCorta, textoAImporte, formatFechaDocumento } from '../../utils/format';
+import { CASILLAS_IRPF, nombreCasillaIrpf, destinoIrpf, sinCasillaPropia } from '../../utils/casillasIrpf';
 import { ventanaTrasError } from '../../utils/avisoVentana';
 import VisorFactura from '../../components/Documentos/VisorFactura';
 import ExploradorDocumentos from '../../components/Documentos/ExploradorDocumentos';
@@ -131,17 +131,22 @@ function Semaforo({ puntos, t }) {
   );
 }
 
+/** Estrella de «coincide todo» o propuesta segura: el verde del círculo, algo mayor que él (31/12/2026, petición del usuario). */
+function EstrellaVerde({ className = '' }) {
+  return <Star size={18} strokeWidth={2} fill="var(--color-success-border)" color="var(--color-success-border)" className={`inline shrink-0 align-[-3px] ${className}`} aria-hidden="true" />;
+}
+
 /**
  * Marca de una propuesta de factura (28/12/2026, petición del usuario; la calcula nivelEncaje en el backend):
  * estrella verde = todo coincide; círculo verde = importe y empresa (o NIF) a menos de 30 días; amarillo = lo mismo a
- * 30 días o más; rojo = el resto. El lector de pantalla lee el nombre.
+ * 30 días o más, o importe exacto y 5 días o menos sin que coincida la empresa (`sinEmpresa`, 31/12/2026); rojo = el resto. El lector de pantalla lee el nombre.
  */
-function MarcaEncaje({ nivel, t }) {
-  const texto = t(`marca_${nivel}`, { estrella: 'Coincide todo', verde: 'Importe y empresa, menos de 30 días', amarillo: 'Importe y empresa, 30 días o más', rojo: 'Coincide poco' }[nivel] || '');
+function MarcaEncaje({ nivel, sinEmpresa = false, t }) {
+  const texto = nivel === 'amarillo' && sinEmpresa ? t('marca_amarillo_sin_empresa', 'Importe y fecha; la empresa no coincide') : t(`marca_${nivel}`, { estrella: 'Coincide todo', verde: 'Importe y empresa, menos de 30 días', amarillo: 'Importe y empresa, 30 días o más', rojo: 'Coincide poco' }[nivel] || '');
   if (nivel === 'estrella') {
     return (
       <span className="inline-flex items-center align-middle" title={texto}>
-        <Star size={14} strokeWidth={2} fill="var(--color-success-border)" color="var(--color-success-border)" aria-hidden="true" />
+        <EstrellaVerde />
         <span className="sr-only">{texto}</span>
       </span>
     );
@@ -157,14 +162,24 @@ function MarcaEncaje({ nivel, t }) {
 
 /** Propuesta de factura en tres líneas, sin negrita (28/12/2026, petición del usuario): fecha  marca  importe / empresa / nota.
  * Entre fecha e importe, solo espacio: un guion se confundiría con el signo del importe. */
-function PropuestaFactura({ p, t }) {
+function PropuestaFactura({ p, m, t }) {
+  // Junto al círculo, «total de la factura VS importe del movimiento» (29/12/2026, petición del usuario): antes salía la
+  // parte del pago que se le asigna y parecía que el importe coincidía.
+  const total = p.total == null ? Math.abs(Number(p.importe)) : Number(p.total);
+  const pago = Math.abs(Number(m.importe));   // si coincide con la factura, no se enseña el «VS»
   return (
     <span className="flex flex-col font-normal">
-      <span>{formatFechaCorta(p.fecha_factura)}<span className="mx-2"><MarcaEncaje nivel={p.nivel || 'rojo'} t={t} /></span><span className="font-mono">{formatImporte(p.importe)}</span></span>
+      <span>{formatFechaDocumento(p.fecha_factura)}<span className="mx-2"><MarcaEncaje nivel={p.nivel || 'rojo'} sinEmpresa={!p.motivos.some((x) => /emisor/.test(x))} t={t} /></span><span className="font-mono">{formatImporte(total)}{Math.abs(Math.abs(total) - pago) > 0.004 ? ` VS ${formatImporte(pago)}` : ''}</span></span>
       <span>{p.emisor_nombre}{p.numero_factura ? ` · ${p.numero_factura}` : ''}</span>
       <span>{p.motivos.join(', ')}</span>
     </span>
   );
+}
+
+/** Importe de una propuesta. En una compensación, la fecha y el importe del otro movimiento (29/12/2026, petición del usuario). */
+function ImportePropuesta({ p }) {
+  if (!p.compensa_fecha) return <span className="font-mono">{formatImporte(p.importe)}</span>;
+  return <span className="font-mono">{formatFechaCorta(p.compensa_fecha)}<span className="ml-4">{formatImporte(p.compensa_importe)}</span></span>;
 }
 
 /** Clases de la fila según si es ingreso o gasto y cuánto está conciliado. */
@@ -314,6 +329,11 @@ export default function ConciliacionesPage() {
   const [proponiendo, setProponiendo] = useState(false);
   const [aviso, setAviso] = useState('');
   const [encima, setEncima] = useState(null);     // fila con el cursor encima
+  // Varias filas marcadas (28/12/2026, petición del usuario): con Ctrl+clic o Ctrl+Intro se marcan más movimientos y la
+  // conciliación que se haga en el panel (concepto, gasto del año, casilla, notas) se pone también en todos ellos.
+  const [marcados, setMarcados] = useState(() => new Set());
+  const [verAyudaMarcar, setVerAyudaMarcar] = useState(false);
+  const alternarMarca = (id) => setMarcados((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
   const [versionPanel, setVersionPanel] = useState(0);
   // Asistente (24/12/2026): el movimiento elegido es «este» para la IA.
   const setFilaAsistente = useStore((x) => x.setFilaAsistente);
@@ -384,10 +404,10 @@ export default function ConciliacionesPage() {
       });
     };
     if (!trozos.length) return conOrden(delTipo);
-    // Cada palabra tiene que aparecer en el concepto, el importe (como se ve o sin puntos) o la fecha.
+    // Cada palabra tiene que aparecer en el concepto, el importe (como se ve, sin puntos o con punto decimal: 190.30) o la fecha.
     return conOrden(delTipo.filter((m) => {
       const imp = formatImporte(m.importe);
-      const donde = sinAcentos(`${m.concepto_bancario} ${imp} ${imp.replace(/\./g, '')} ${String(m.importe)} ${formatFechaCorta(m.fecha)}`);
+      const donde = sinAcentos(`${m.concepto_bancario} ${imp} ${imp.replace(/\./g, '')} ${Number(m.importe).toFixed(2)} ${formatFechaCorta(m.fecha)} ${new Date(m.fecha).toLocaleDateString('es-ES')} ${String(formatFechaCorta(m.fecha)).replace(/-/g, '/')}`);
       return trozos.every((x) => donde.includes(x));
     }));
   }, [movimientos, texto, tipo, orden, propuestas, sinJust]);
@@ -478,8 +498,12 @@ export default function ConciliacionesPage() {
   // ↑ ↓ para pasar de un movimiento a otro (fuera de los campos de texto).
   useEffect(() => {
     const tecla = (e) => {
-      if (!['ArrowUp', 'ArrowDown'].includes(e.key)) return;
       const etiqueta = e.target?.tagName;
+      const enCampo = ['INPUT', 'SELECT', 'TEXTAREA', 'BUTTON'].includes(etiqueta);
+      // Ctrl+Intro marca o desmarca el movimiento elegido; Escape quita todas las marcas (28/12/2026).
+      if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && !enCampo && elegido) { e.preventDefault(); alternarMarca(elegido); return; }
+      if (e.key === 'Escape' && !['INPUT', 'SELECT', 'TEXTAREA'].includes(etiqueta) && marcados.size) { setMarcados(new Set()); return; }
+      if (!['ArrowUp', 'ArrowDown'].includes(e.key)) return;
       if (['INPUT', 'SELECT', 'TEXTAREA'].includes(etiqueta)) return;
       if (!ordenados.length) return;
       e.preventDefault();
@@ -489,7 +513,7 @@ export default function ConciliacionesPage() {
     };
     window.addEventListener('keydown', tecla);
     return () => window.removeEventListener('keydown', tecla);
-  }, [ordenados, elegido]);
+  }, [ordenados, elegido, marcados]);
 
   useEffect(() => {
     if (!elegido || !lista.current) return;
@@ -519,6 +543,38 @@ export default function ConciliacionesPage() {
     } catch (e) { setError(e.message); }
     finally { setProponiendo(false); }
   };
+
+  // Clic: elige la fila. Ctrl+clic (o Cmd+clic): la marca o desmarca, sin cambiar la del panel (28/12/2026).
+  const ancla = useRef(null);   // última fila clicada, para Mayús+clic
+  const elegirFila = (id, e) => {
+    const ctrl = e?.ctrlKey || e?.metaKey;
+    // Mayús+clic (28/12/2026): marca todas las filas entre la última clicada (o la elegida) y esta, como en Windows.
+    if (e?.shiftKey && elegido) {
+      const desde = ordenados.findIndex((x) => x.id === (ancla.current ?? elegido));
+      const hasta = ordenados.findIndex((x) => x.id === id);
+      if (desde >= 0 && hasta >= 0) {
+        const [a, b] = desde < hasta ? [desde, hasta] : [hasta, desde];
+        setMarcados((s) => { const n = new Set(s); ordenados.slice(a, b + 1).forEach((x) => { if (x.id !== elegido && x.conciliado === 'NO') n.add(x.id); }); return n; });
+      }
+      ancla.current = id;
+      return;
+    }
+    if (ctrl && elegido && id !== elegido) { alternarMarca(id); ancla.current = id; return; }
+    ancla.current = id;
+    setElegido(id);
+  };
+  // «Marcar los iguales» (28/12/2026): los de la lista con el mismo texto del banco (sin números) y mismo signo,
+  // conciliados o no (petición del usuario; al conciliar, los ya conciliados se saltan). Así se marcan de una vez, por ejemplo, los 12 «LIQUIDACIÓ PRÉSTEC/AVAL».
+  const textoSinNumeros = (x) => String(x || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-zñç]+/g, ' ').trim();
+  const igualesA = (m) => {
+    if (!m) return [];
+    const k = textoSinNumeros(m.concepto_bancario); const sg = Math.sign(Number(m.importe));
+    return ordenados.filter((x) => x.id !== m.id && Math.sign(Number(x.importe)) === sg && textoSinNumeros(x.concepto_bancario) === k);
+  };
+  const marcarIguales = (m) => setMarcados((s) => { const n = new Set(s); igualesA(m).forEach((x) => n.add(x.id)); return n; });
+  const otrosMarcados = movimientos.filter((x) => marcados.has(x.id) && x.id !== elegido);
+  const conjuntoMarcado = movimientos.filter((x) => marcados.has(x.id) || (marcados.size > 0 && x.id === elegido));
+  const conMarca = (id) => marcados.size > 0 && (marcados.has(id) || id === elegido);
 
   // Tras conciliar o quitar desde el panel: refresca la fila sin perder el sitio.
   const alCambiar = (id, conciliado) => {
@@ -580,7 +636,9 @@ export default function ConciliacionesPage() {
     try { window.localStorage.setItem(LLAVE_ANCHO, String(Math.round(n * 10) / 10)); } catch { /* modo privado */ }
   };
   // Intercambiar panel y lista de lado (24/12/2026, petición del usuario): se recuerda por usuario.
-  const [cambiados, alternarLados] = useLadosCambiados('conciliaciones');
+  // La lista de movimientos, a la izquierda por defecto (01/01/2027, petición del usuario). Clave nueva para que lo
+  // guardado antes en el navegador no lo tape; el botón ⇆ sigue cambiándolo y se recuerda.
+  const [cambiados, alternarLados] = useLadosCambiados('conciliaciones-lista-izq', true);
   const empezarArrastre = (e) => {
     e.preventDefault();
     const caja = doble.current?.getBoundingClientRect();
@@ -692,7 +750,9 @@ export default function ConciliacionesPage() {
         <aside className="relative min-h-0 overflow-auto rounded-xl border border-border bg-surface1 p-3 lg:w-[var(--ancho-panel)] lg:shrink-0" aria-label={t('titulo', 'Conciliaciones')}>
           <Panel id={elegido} version={versionPanel} t={t} alCambiar={alCambiar}
             alBc={(mid, bc, enlace, falta) => setMovimientos((ms) => ms.map((x) => (x.id === mid ? { ...x, beneficio_casilla: bc, enlace, falta_justificante: falta } : x)))} alImputar={cargar} conceptos={conceptos} idioma={idioma} nombreDe={nombreDe} guardarConciliacion={guardarConciliacion}
-            alNuevoConcepto={(sentido) => setVerConceptos(sentido)} onVerFactura={setVisorFactura} />
+            alNuevoConcepto={(sentido) => setVerConceptos(sentido)} onVerFactura={setVisorFactura}
+            otros={otrosMarcados} alQuitarMarcas={() => setMarcados(new Set())}
+            iguales={igualesA(movimientos.find((x) => x.id === elegido)).filter((x) => !marcados.has(x.id)).length} alMarcarIguales={() => marcarIguales(movimientos.find((x) => x.id === elegido))} />
         </aside>
         <div role="separator" aria-orientation="vertical" tabIndex={0}
           aria-label={t('divisor', 'Arrastra para cambiar el ancho del panel')} title={t('divisor', 'Arrastra para cambiar el ancho del panel')}
@@ -713,9 +773,23 @@ export default function ConciliacionesPage() {
               ? t('filtrados', '{n} con «{q}»').replace('{n}', visibles.length).replace('{q}', texto.trim())
               : t('filtrados_tipo', '{n} mostrados').replace('{n}', visibles.length)}</>}
             {' · '}{t('ayuda_teclado', 'Con ↑ ↓ pasas al movimiento anterior o siguiente.')}
+            {' '}{t('ayuda_marcar', 'Ctrl+clic o Ctrl+Intro marca varios para conciliarlos igual; Escape quita las marcas.')}
+            <button type="button" onClick={() => setVerAyudaMarcar((v) => !v)} aria-expanded={verAyudaMarcar}
+              aria-label={t('ayuda_marcar_titulo', 'Cómo marcar varios movimientos y conciliarlos a la vez')} title={t('ayuda_marcar_titulo', 'Cómo marcar varios movimientos y conciliarlos a la vez')}
+              className="ml-1 inline-flex rounded-full p-0.5 align-middle hover:opacity-80"><Info size={16} aria-hidden="true" /></button>
           </p>
+          {verAyudaMarcar && <AyudaMarcar t={t} />}
+          {marcados.size > 0 && (
+            <p role="status" className="select-text mx-2 mb-2 rounded-md border-2 border-focus-outline p-2 text-sm font-bold">
+              {t('barra_marcas', '{n} marcados (con el del panel) · total {i}')
+                .replace('{n}', conjuntoMarcado.length).replace('{i}', formatImporte(conjuntoMarcado.reduce((x, m) => x + Number(m.importe), 0)))}
+              {' '}<button type="button" className="underline" onClick={() => setMarcados(new Set())}>{t('quitar_marcas', 'Quitar las marcas')}</button>
+            </p>
+          )}
           {cargando ? <div className="p-6"><Spinner /></div> : (
-            <table className="w-full text-sm">
+            // data-marca-propia (31/12/2026, fallo visto por el usuario: la fila anterior se quedaba con el fondo al pasar a otra con
+            // ↑ ↓): aquí el fondo lo pone React según el movimiento elegido (data-elegida), no el clic (filaMarcada.js).
+            <table className="w-full text-sm" data-marca-propia>
               <thead className="sticky top-0 bg-table-header text-left text-on-table-header">
                 <tr>
                   {/* «Est» lo primero (23/12/2026, petición del usuario: corta, para juntar la columna con la fecha). La cadena
@@ -742,7 +816,7 @@ export default function ConciliacionesPage() {
                 {conPropuesta.map((m) => (
                   <Fila key={m.id} m={m} t={t} nombreDe={nombreDe} propuesta={propuestas.porMovimiento.get(m.id)} conColumna elegida={m.id === elegido}
                     abierta={m.id === elegido || m.id === encima} verCuenta={!filtro.cuenta} conAnio={conAnio} verRecibos={verRecibos} verSaldo={verSaldo} onRecibo={marcarRecibo}
-                    onElegir={() => setElegido(m.id)} onEncima={setEncima} onConciliar={conciliarPropuesta} onVerFactura={setVisorFactura} />
+                    marcada={conMarca(m.id)} onElegir={(e) => elegirFila(m.id, e)} onEncima={setEncima} onConciliar={conciliarPropuesta} onVerFactura={setVisorFactura} />
                 ))}
                 {agrupar && (
                   <tr className="bg-table-header text-on-table-header">
@@ -751,7 +825,7 @@ export default function ConciliacionesPage() {
                 )}
                 {resto.map((m) => (
                   <Fila key={m.id} m={m} t={t} nombreDe={nombreDe} elegida={m.id === elegido} verCuenta={!filtro.cuenta} conColumna={Boolean(propuestas)} conAnio={conAnio} verRecibos={verRecibos} verSaldo={verSaldo} onRecibo={marcarRecibo}
-                    onElegir={() => setElegido(m.id)} onEncima={setEncima} onVerFactura={setVisorFactura} />
+                    marcada={conMarca(m.id)} onElegir={(e) => elegirFila(m.id, e)} onEncima={setEncima} onVerFactura={setVisorFactura} />
                 ))}
               </tbody>
             </table>
@@ -771,6 +845,28 @@ export default function ConciliacionesPage() {
 }
 
 /** «Cobro menor: Sí / No» (20/12/2026, petición del usuario): el pago no llega a la renta del mes. */
+/** Explicación de cómo marcar varios y conciliarlos a la vez (28/12/2026, petición del usuario): texto seleccionable. */
+function AyudaMarcar({ t }) {
+  const lineas = [
+    ['ayuda_m1', 'Clic: elige el movimiento que se ve en el panel.'],
+    ['ayuda_m2', 'Ctrl+clic: marca o desmarca otro movimiento, sin cambiar el del panel.'],
+    ['ayuda_m3', 'Mayús+clic: marca todos los movimientos entre el último clicado y este.'],
+    ['ayuda_m4', 'Ctrl+Intro: marca o desmarca el del panel; con ↑ ↓ pasas al siguiente y vuelves a marcar.'],
+    ['ayuda_m5', '«Marcar los iguales» (en el panel): marca los que tienen el mismo texto del banco y el mismo signo, conciliados o no.'],
+    ['ayuda_m6', 'Escape o «Quitar las marcas»: deja de marcar. Encima de la lista se ve cuántos hay marcados y su total.'],
+    ['ayuda_m7', 'Concepto (préstamo, limpieza, comisión…): al conciliar el del panel, se pone igual en todos los marcados, cada uno por su importe entero (o por el mismo importe si en el del panel pusiste una parte).'],
+    ['ayuda_m8', 'Factura: se reparte entre los marcados, en orden, hasta pagar lo que le queda.'],
+    ['ayuda_m9', 'Compensación y mensualidad de renta: solo en el del panel (son de un solo pago).'],
+    ['ayuda_m10', 'No se tocan los ya conciliados ni los de signo contrario.'],
+  ];
+  return (
+    <div className="select-text mx-2 mb-2 rounded-md border border-border p-2 text-sm">
+      <p className="font-bold">{t('ayuda_marcar_titulo', 'Cómo marcar varios movimientos y conciliarlos a la vez')}</p>
+      <ul className="list-disc pl-5">{lineas.map(([k, v]) => <li key={k}>{t(k, v)}</li>)}</ul>
+    </div>
+  );
+}
+
 function PreguntaCobroMenor({ t, datos, responder }) {
   const { contrato_codigo: codigo, periodo, esperado, cobrado, falta } = datos;
   return (
@@ -805,38 +901,48 @@ function textoPropuesta(p, t, nombreDe) {
     return `${p.contrato_codigo} · ${t('entrada', 'Entrada')}: ${nombreDe('FIANZA_COBRADA')} ${formatImporte(f?.importe || 0)}`
       + `${r ? ` + ${nombreDe('RENTA')} ${nombreMes(r.periodo)} ${formatImporte(r.importe)}` : ''}${quien}`;
   }
+  // Plazos de comunidad (29/12/2026): cómo se parte el pago, «Cuota ordinaria 01-01-2026 32,50 € + ITE 10/12 30,00 €».
+  if (p.comunidad) return p.partes.map((x) => `${x.texto} ${formatImporte(x.importe)}`).join(' + ');
   // Propuesta de un concepto sin contrato ni factura (22/12/2026): «Cuota de comunidad».
   if (!p.contrato_id && !p.factura_id && p.concepto && p.concepto !== 'RENTA') return `${nombreDe(p.concepto)}${p.detalle ? ` · ${p.detalle}` : ''}`;
   // Devolución de renta (16/12/2026): gasto con contrato y mes.
   return p.tipo === 'INGRESO' || p.contrato_id
     ? `${p.contrato_codigo} · ${nombreMes(p.periodo)} · ${nombreDe(p.concepto || 'RENTA')}${quien}`
-    : `${p.emisor_nombre}${p.numero_factura ? ` · ${p.numero_factura}` : ''} · ${formatFechaCorta(p.fecha_factura)}`;
+    : `${p.emisor_nombre}${p.numero_factura ? ` · ${p.numero_factura}` : ''} · ${formatFechaDocumento(p.fecha_factura)}`;
 }
 
 /**
  * Una fila de la lista. Con propuesta, la última columna la enseña: resumida, y entera con el botón
  * «Conciliar» al pasar el cursor por encima o al elegir la fila (petición del usuario, 13/12/2026).
  */
-function Fila({ m, t, nombreDe, propuesta, elegida, abierta, verCuenta, conColumna, conAnio, verRecibos = false, verSaldo = false, onRecibo, onElegir, onEncima, onConciliar, onVerFactura }) {
+function Fila({ m, t, nombreDe, propuesta, elegida, marcada = false, abierta, verCuenta, conColumna, conAnio, verRecibos = false, verSaldo = false, onRecibo, onElegir, onEncima, onConciliar, onVerFactura }) {
   const [trabajando, setTrabajando] = useState(false);
   const navegar = useNavigate();
   const p = propuesta;
   return (
     // Vista «Ver recibos» (23/12/2026, petición del usuario): un clic en cualquier punto de la fila de un cargo la elige
     // y además la marca o desmarca para «Recibos a descargar» (no hace falta atinar en el cuadro).
-    <tr data-mov={m.id} className={claseFila(m, elegida)} aria-selected={elegida}
-      // Se arrastra a «Compensación» del panel para elegirla (25/12/2026, petición del usuario). Solo sin conciliar del todo.
-      draggable={m.conciliado !== 'SI'}
-      onDragStart={(e) => { e.dataTransfer.setData('application/x-alkim-mov', String(m.id)); e.dataTransfer.setData('text/plain', String(m.concepto_bancario || m.id)); e.dataTransfer.effectAllowed = 'link'; }}
-      onClick={() => {
-        onElegir?.();
+    <tr data-mov={m.id} data-elegida={elegida ? '1' : undefined} data-multi={marcada ? '1' : undefined} className={claseFila(m, elegida)} aria-selected={elegida || marcada}
+      onClick={(e) => {
+        // Soltar el ratón tras seleccionar texto para copiarlo no elige ni marca la fila (29/12/2026, petición del usuario).
+        const sel = window.getSelection();
+        if (sel && !sel.isCollapsed && String(sel).trim() && sel.containsNode(e.currentTarget, true) && !e.target.closest('button')) return;
+        onElegir?.(e);
         if (verRecibos && Number(m.importe) < 0 && m.recibo_estado !== 'GUARDADO') onRecibo?.(m, !m.recibo_estado);
       }}
+      onMouseDown={(e) => { if (e.shiftKey || e.ctrlKey || e.metaKey) e.preventDefault(); }}
       onMouseEnter={() => onEncima(m.id)} onMouseLeave={() => onEncima(null)}>
       {/* Estado lo primero (23/12/2026, petición del usuario). Conciliado: estrella azul (del tema) que lleva al
           documento con el que se concilió (factura, recibo, póliza) o, si es una renta, a su contrato. ✗ sin conciliar.
           Parcial sigue con ⚠ y texto (las partes no suman el importe; casi siempre es un error). */}
-      <td className="select-text whitespace-nowrap p-2 align-top"
+      {/* Se arrastra por esta celda a «Compensación» del panel (25/12/2026, petición del usuario), si no está conciliado del
+          todo. Solo esta celda y no la fila entera (29/12/2026): una fila arrastrable no deja seleccionar su texto. */}
+      <td className={`whitespace-nowrap p-2 align-top ${m.conciliado !== 'SI' ? 'cursor-grab select-none' : ''}`}
+        draggable={m.conciliado !== 'SI'}
+        onDragStart={(e) => {
+          e.dataTransfer.setData('application/x-alkim-mov', String(m.id)); e.dataTransfer.setData('text/plain', String(m.concepto_bancario || m.id));
+          e.dataTransfer.effectAllowed = 'link'; e.dataTransfer.setDragImage(e.currentTarget.parentElement, 10, 10);
+        }}
         title={m.conciliado === 'PARCIAL' ? t('aviso_partes_corto', 'Las partes conciliadas no suman el importe del movimiento') : undefined}>
         {m.conciliado === 'PARCIAL' && <><span className="font-black" aria-hidden="true">⚠ </span>{t(`estado_${m.conciliado}`, m.conciliado)}</>}
         {m.conciliado === 'SI' && (
@@ -850,9 +956,10 @@ function Fila({ m, t, nombreDe, propuesta, elegida, abierta, verCuenta, conColum
               else if (m.enlace?.tipo === 'documento') verDocumento(m.enlace.id);
               else if (m.enlace?.tipo === 'contrato') navegar(`/cartera/propiedades?${m.enlace.propiedad_id ? `id=${m.enlace.propiedad_id}&` : ''}pestana=contratos&contrato=${m.enlace.id}`);
             }}>
-            <Star size={18} strokeWidth={2} fill="var(--color-primary)" aria-hidden="true" />
+            <Star size={18} strokeWidth={2} className="estrella-conciliada" aria-hidden="true" />
           </button>
         )}
+        {marcada && <span className="sr-only">{t('estado_marcada', 'Marcada')} </span>}
         {m.conciliado === 'NO' && (
           <span className="inline-flex items-center" title={t('estado_NO', 'Sin conciliar')}>
             <X size={18} strokeWidth={3} aria-hidden="true" />
@@ -911,15 +1018,15 @@ function Fila({ m, t, nombreDe, propuesta, elegida, abierta, verCuenta, conColum
           {p.hecha ? (
             <span className="font-bold">✓ {textoPropuesta(p.mejor, t, nombreDe)}</span>
           ) : !abierta ? (
-            p.mejor.factura_id ? <PropuestaFactura p={p.mejor} t={t} />
-              : <span className="whitespace-nowrap"><Semaforo puntos={p.mejor.puntos} t={t} /> {p.segura ? '★ ' : ''}{p.mejor.contrato_codigo || p.mejor.emisor_nombre}</span>
+            p.mejor.factura_id ? <PropuestaFactura p={p.mejor} m={m} t={t} />
+              : <span className="whitespace-nowrap"><Semaforo puntos={p.mejor.puntos} t={t} /> {p.segura && <EstrellaVerde className="mr-1.5" />}{p.mejor.contrato_codigo || p.mejor.emisor_nombre || (p.mejor.partes?.length > 1 ? p.mejor.partes.map((x) => x.texto).join(' + ') : nombreDe(p.mejor.concepto))}</span>
           ) : (
             <div className="flex flex-col gap-1">
-              {p.mejor.factura_id ? <PropuestaFactura p={p.mejor} t={t} /> : (
+              {p.mejor.factura_id ? <PropuestaFactura p={p.mejor} m={m} t={t} /> : (
                 <>
-                  <span>{p.segura ? '★ ' : ''}{textoPropuesta(p.mejor, t, nombreDe)}</span>
+                  <span>{p.segura && <EstrellaVerde className="mr-1.5" />}{textoPropuesta(p.mejor, t, nombreDe)}</span>
                   <span>
-                    <span className="font-mono">{formatImporte(p.mejor.importe)}</span>
+                    <ImportePropuesta p={p.mejor} />
                     {' '}<Semaforo puntos={p.mejor.puntos} t={t} /> {p.mejor.motivos.join(', ')}
                   </span>
                 </>
@@ -966,7 +1073,8 @@ function Imputacion({ c, m, t, onGuardar }) {
 }
 
 /** El panel de la izquierda: el movimiento, lo ya conciliado, las propuestas y la elección a mano. */
-function Panel({ id, version, t, alCambiar, alBc, alImputar, conceptos, idioma, nombreDe, guardarConciliacion, alNuevoConcepto, onVerFactura }) {
+function Panel({ id, version, t, alCambiar, alBc, alImputar, conceptos, idioma, nombreDe, guardarConciliacion, alNuevoConcepto, onVerFactura, otros = [], alQuitarMarcas, iguales = 0, alMarcarIguales }) {
+  const [avisoMarcas, setAvisoMarcas] = useState('');
   const [datos, setDatos] = useState(null);
   const [cargando, setCargando] = useState(false);
   const [error, setError] = useState('');
@@ -995,6 +1103,8 @@ function Panel({ id, version, t, alCambiar, alBc, alImputar, conceptos, idioma, 
 
   const { movimiento: m, conciliaciones, propuestas } = datos;
   const ingreso = m.importe > 0;
+  // La factura y su abono van juntos (31/12/2026): el importe no se cambia por separado y se quitan a la vez.
+  const conAbono = (c) => Boolean(c.abono_de) || (c.factura_id && conciliaciones.some((x) => x.abono_de && Number(x.archivo_id) === Number(c.factura_archivo_id)));
 
   // Sin un importe válido no se envía nada (20/12/2026).
   const importeMalo = (n) => {
@@ -1009,6 +1119,7 @@ function Panel({ id, version, t, alCambiar, alBc, alImputar, conceptos, idioma, 
       const r = await guardarConciliacion({ movimiento_id: m.id, ...cuerpo });
       if (!r) return;
       alCambiar(m.id, r.conciliado);
+      await aplicarAMarcados(cuerpo);
       // Compensación: la otra mitad se repinta con el estado que dice el servidor (25/12/2026: antes se ponía «SI» a
       // ciegas y una compensación en parte, 950 de 954 €, salía conciliada en vez de «Parcial»).
       for (const o of r.otros || []) alCambiar(o.id, o.conciliado);
@@ -1018,6 +1129,63 @@ function Panel({ id, version, t, alCambiar, alBc, alImputar, conceptos, idioma, 
       }
       await cargar();
     } catch (e) { setError(e.message); }
+  };
+  // La misma conciliación en los movimientos marcados (28/12/2026, petición del usuario). Solo los del mismo signo y sin
+  // conciliar; cada uno por su importe entero si en este se asignó el pago entero, o por el mismo importe si no. Una
+  // factura, una compensación o una mensualidad son de un solo pago: esas no se copian.
+  const aplicarAMarcados = async (cuerpo) => {
+    if (!otros.length) return;
+    if (cuerpo.comunidad) {   // cada cargo paga sus plazos (29/12/2026)
+      setAvisoMarcas(t('marcados_no_plazos', 'Los plazos de comunidad solo se ponen en este movimiento: los marcados siguen sin conciliar.'));
+      return;
+    }
+    if (cuerpo.compensa_movimiento_id || cuerpo.periodo) {
+      setAvisoMarcas(t('marcados_no_aplica', 'Una compensación o una mensualidad solo se pone en este movimiento: los marcados siguen sin conciliar.'));
+      return;
+    }
+    const signo = m.importe > 0 ? 1 : -1;
+    // Una factura pagada en varios cargos (28/12/2026): se reparte entre los marcados hasta completar lo que le queda.
+    if (cuerpo.factura_id) {
+      let queda;
+      try {
+        const d = await pedir(`/conciliaciones/movimientos/${m.id}`);
+        const c = (d?.conciliaciones || []).find((x) => Number(x.factura_id) === Number(cuerpo.factura_id));
+        queda = c ? Math.round((Number(c.factura_total) - Number(c.factura_pagado)) * 100) / 100 : 0;
+      } catch { queda = 0; }
+      let hechos = 0; let saltados = 0; const fallos = [];
+      for (const o of otros) {
+        if (queda <= 0.004 || Math.sign(Number(o.importe)) !== signo || o.conciliado !== 'NO') { saltados += 1; continue; }
+        const parte = Math.min(Math.abs(Number(o.importe)), queda);
+        try {
+          const ro = await guardarConciliacion({ ...cuerpo, movimiento_id: o.id, importe: signo * parte });
+          if (ro) { alCambiar(o.id, ro.conciliado); hechos += 1; queda = Math.round((queda - parte) * 100) / 100; } else saltados += 1;
+        } catch (e) { fallos.push(`${formatFechaCorta(o.fecha)} ${formatImporte(o.importe)}: ${e.message}`); }
+      }
+      setAvisoMarcas([
+        t('marcados_factura', 'Factura repartida: {n} pagos más.').replace('{n}', hechos),
+        queda > 0.004 ? t('marcados_queda', 'A la factura aún le quedan {i}.').replace('{i}', formatImporte(queda)) : '',
+        saltados ? t('marcados_saltados', 'Sin tocar {n} (ya conciliados o de otro signo).').replace('{n}', saltados) : '',
+        fallos.length ? `⚠ ${fallos.join(' · ')}` : '',
+      ].filter(Boolean).join(' '));
+      if (!fallos.length) alQuitarMarcas?.();
+      return;
+    }
+    const entero = cuerpo.importe === undefined || Math.abs(Math.abs(Number(cuerpo.importe)) - Math.abs(Number(m.libre ?? m.importe))) <= 0.004;
+    let hechos = 0; let saltados = 0; const fallos = [];
+    for (const o of otros) {
+      if (Math.sign(Number(o.importe)) !== signo || o.conciliado !== 'NO') { saltados += 1; continue; }
+      try {
+        const importe = entero ? signo * Math.abs(Number(o.importe)) : cuerpo.importe;
+        const ro = await guardarConciliacion({ ...cuerpo, movimiento_id: o.id, ...(cuerpo.importe !== undefined || entero ? { importe } : {}) });
+        if (ro) { alCambiar(o.id, ro.conciliado); hechos += 1; } else saltados += 1;
+      } catch (e) { fallos.push(`${formatFechaCorta(o.fecha)} ${formatImporte(o.importe)}: ${e.message}`); }
+    }
+    setAvisoMarcas([
+      t('marcados_hechos', 'También conciliados: {n}.').replace('{n}', hechos),
+      saltados ? t('marcados_saltados', 'Sin tocar {n} (ya conciliados o de otro signo).').replace('{n}', saltados) : '',
+      fallos.length ? `⚠ ${fallos.join(' · ')}` : '',
+    ].filter(Boolean).join(' '));
+    if (!fallos.length) alQuitarMarcas?.();
   };
   // Cambiar el importe de una (16/12/2026): para repartir el pago o liberar parte y añadir otra.
   const cambiarImporte = async (cid, texto) => {
@@ -1086,11 +1254,24 @@ function Panel({ id, version, t, alCambiar, alBc, alImputar, conceptos, idioma, 
     <div className="flex flex-col gap-4 text-on-surface1">
       {/* El error, arriba y sin quitar el panel (20/12/2026): antes lo tapaba todo y había que volver a elegir el movimiento. */}
       {avisoError}
+      {otros.length > 0 && (
+        <div role="status" className="select-text rounded-md border-2 border-focus-outline p-2 text-sm">
+          <p className="font-bold">{t('marcados_aplicar', 'Lo que concilies aquí se pondrá también en {n} movimientos marcados:').replace('{n}', otros.length)}</p>
+          <p className="font-mono">{otros.map((o) => `${formatFechaCorta(o.fecha)} ${formatImporte(o.importe)}`).join(' · ')}</p>
+          <Button size="xs" variant="secondary" onClick={() => { setAvisoMarcas(''); alQuitarMarcas?.(); }}>{t('quitar_marcas', 'Quitar las marcas')}</Button>
+        </div>
+      )}
+      {avisoMarcas && <p role="status" className="select-text text-sm font-bold">{avisoMarcas}</p>}
+      {iguales > 0 && (
+        <div><Button size="xs" variant="secondary" onClick={() => { setAvisoMarcas(''); alMarcarIguales?.(); }}>
+          {t('marcar_iguales', 'Marcar los iguales ({n})').replace('{n}', iguales)}
+        </Button></div>
+      )}
       {/* El movimiento */}
       <div className="select-text">
-        <p className="text-xs font-bold uppercase">{ingreso ? t('ingreso', 'Ingreso') : t('gasto', 'Gasto')} · {m.cuenta_alias} · {formatFechaCorta(m.fecha)}</p>
+        <p className="text-xs font-bold uppercase">{ingreso ? t('ingreso', 'Ingreso') : t('gasto', 'Gasto')} · {m.cuenta_alias}</p>
         <p className="font-bold">{m.concepto_bancario}</p>
-        <p className="font-mono text-lg font-black">{formatImporte(m.importe)}</p>
+        <p className="font-mono text-lg font-black">{formatFechaCorta(m.fecha)}<span className="ml-4">{formatImporte(m.importe)}</span></p>
         {/* Las partes no suman el importe (17/12/2026, petición del usuario): aviso bien visible, casi siempre es un
             error al escribir un importe (170 en lugar de 670). */}
         {Math.abs(m.libre) > 0.004 && m.asignado !== 0 && (
@@ -1116,13 +1297,14 @@ function Panel({ id, version, t, alCambiar, alBc, alImputar, conceptos, idioma, 
                         <p className="font-black">{c.emisor_nombre || t('factura', 'Factura')}{c.numero_factura ? ` · ${c.numero_factura}` : ''}</p>
                         {c.factura_concepto && <p>{c.factura_concepto}</p>}
                         <p>
-                          {t('fecha_factura', 'Fecha')} <span className="font-mono">{formatFechaCorta(c.fecha_factura)}</span>
+                          {t('fecha_factura', 'Fecha')} <span className="font-mono">{formatFechaDocumento(c.fecha_factura)}</span>
                           {' · '}{t('total_factura', 'Total')} <span className="font-mono">{formatImporte(c.factura_total)}</span>
                           {' · '}{t('pagado_factura', 'Pagado')} <span className="font-mono">{formatImporte(c.factura_pagado)}</span>
                           {Number(c.factura_total) - Number(c.factura_pagado) > 0.004 && (
                             <>{' · '}{t('pendiente_factura', 'Pendiente')} <span className="font-mono">{formatImporte(Number(c.factura_total) - Number(c.factura_pagado))}</span></>
                           )}
                         </p>
+                        <CasillaFactura f={datos.partes_bc?.[c.id]?.factura} />
                       </>
                     ) : c.contrato_id ? (
                       <>
@@ -1154,11 +1336,15 @@ function Panel({ id, version, t, alCambiar, alBc, alImputar, conceptos, idioma, 
                     ) : (
                       <>
                         <p className="font-black">{nombreConcepto(c, idioma)}</p>
+                        {/* Abono de una factura (31/12/2026): cuenta como ella (año, carpeta y casilla). */}
+                        {c.abono_de && <p>{t('abono_de_factura', 'De la factura {f}. Resta de su gasto, en la misma casilla.').replace('{f}', c.abono_de)}</p>}
+                        {/* Plazo de comunidad que paga (29/12/2026). */}
+                        {c.plazo_info && <p>{c.plazo_info.split('|')[1]} · {t('plazo_comunidad', 'Plazo del {f}').replace('{f}', c.plazo_info.split('|')[0])}</p>}
                         {/* «Gasto del año» y «Casilla IRPF» de esta conciliación (23/12/2026, petición del usuario): se ven y se
                             cambian aquí; sin tocar, los del concepto. */}
                         {/* 24/12/2026 (petición del usuario): también los ingresos sueltos (p. ej. lo que paga la vendedora
                             por la aluminosis, que compensa la comunidad: suma en el beneficio y resta en la casilla 0109). */}
-                        {!c.factura_id && !c.contrato_id && (c.tipo === 'GASTO' ? conEfecto(c.concepto_codigo) : conEfectoIngreso(c.concepto_codigo)) && (
+                        {!c.factura_id && !c.contrato_id && !c.abono_de && (c.tipo === 'GASTO' ? conEfecto(c.concepto_codigo) : conEfectoIngreso(c.concepto_codigo)) && (
                           <EfectoGasto t={t} ingreso={c.tipo !== 'GASTO'} abono={c.concepto_codigo === 'ABONO_GASTO'}
                             valor={c.efecto_beneficio ? { efecto: c.efecto_beneficio, casilla: c.casilla_irpf || '' }
                               : { efecto: c.concepto_efecto_beneficio || 'BENEFICIO', casilla: c.concepto_efecto_beneficio === 'BENEFICIO_RENTA' ? (c.concepto_casilla || '') : '' }}
@@ -1166,7 +1352,7 @@ function Panel({ id, version, t, alCambiar, alBc, alImputar, conceptos, idioma, 
                         )}
                         {/* Justificante de la parte (24/12/2026, petición del usuario; antes solo la póliza de la prima de
                             seguro): ver, quitar, elegir uno de la app o subir un PDF. Aviso si va a la renta y no lo tiene. */}
-                        <Justificante c={c} t={t} parte={datos.partes_bc?.[c.id]} onCambio={cargar} onVer={onVerFactura} />
+                        {!c.abono_de && <Justificante c={c} t={t} parte={datos.partes_bc?.[c.id]} onCambio={cargar} onVer={onVerFactura} />}
                         {/* Compensación (23/12/2026): con qué movimiento se anula. */}
                         {c.compensa_info && (
                           <p>{t('compensado_con', 'Compensado con el movimiento del {f} ({c})').replace('{f}', c.compensa_info.split('|')[0]).replace('{c}', c.compensa_info.split('|')[1] || '')}</p>
@@ -1193,18 +1379,18 @@ function Panel({ id, version, t, alCambiar, alBc, alImputar, conceptos, idioma, 
                       ) : (
                         <>
                           <span className="font-mono">{formatImporte(c.importe)}</span>
-                          <button type="button" className="ml-1 rounded p-0.5 align-middle hover:bg-surface-hover" aria-label={t('cambiar_importe', 'Cambiar el importe')} title={t('cambiar_importe', 'Cambiar el importe')}
-                            onClick={() => setEditando({ id: c.id, texto: importeParaEditar(c.importe) })}><Pencil size={13} /></button>
+                          {!conAbono(c) && <button type="button" className="ml-1 rounded p-0.5 align-middle hover:bg-surface-hover" aria-label={t('cambiar_importe', 'Cambiar el importe')} title={t('cambiar_importe', 'Cambiar el importe')}
+                            onClick={() => setEditando({ id: c.id, texto: importeParaEditar(c.importe) })}><Pencil size={13} /></button>}
                         </>
                       )}
                     </p>
-                    <Imputacion c={c} m={m} t={t} onGuardar={(cuerpo) => cambiarImputacion(c.id, cuerpo)} />
+                    {!c.abono_de && <Imputacion c={c} m={m} t={t} onGuardar={(cuerpo) => cambiarImputacion(c.id, cuerpo)} />}
                   </div>
                   <Button size="xs" variant="secondary" onClick={() => setQuitando(c.id)}>{t('quitar', 'Quitar')}</Button>
                 </div>
                 {quitando === c.id && (
                   <div className="mt-2 rounded-md border border-destructive-border bg-surface1 p-2 text-on-surface1">
-                    <p className="select-text text-sm font-bold text-destructive-text">{t('quitar_confirmar_una', '¿Quitar esta del movimiento?')}</p>
+                    <p className="select-text text-sm font-bold text-destructive-text">{conAbono(c) ? t('quitar_confirmar_abono', '¿Quitar la factura y su abono del movimiento?') : t('quitar_confirmar_una', '¿Quitar esta del movimiento?')}</p>
                     <div className="mt-1 flex gap-2">
                       <Button size="xs" variant="danger" onClick={() => quitar(c.id)}>{t('quitar', 'Quitar')}</Button>
                       <Button size="xs" variant="secondary" isIconOnly onClick={() => setQuitando(null)} aria-label="Cancelar" title="Cancelar"><X size={12} /></Button>
@@ -1227,14 +1413,14 @@ function Panel({ id, version, t, alCambiar, alBc, alImputar, conceptos, idioma, 
               <li key={`${p.contrato_id || p.factura_id || p.concepto}-${p.periodo || ''}-${p.entrada ? 'E' : ''}`} className="rounded-lg border border-border p-2">
                 <div className="flex items-start justify-between gap-2">
                   <div className="select-text text-sm">
-                    {p.factura_id ? <PropuestaFactura p={p} t={t} /> : (
+                    {p.factura_id ? <PropuestaFactura p={p} m={m} t={t} /> : (
                       <>
                         <p>
-                          {i === 0 && datos.segura ? '★ ' : ''}
+                          {i === 0 && datos.segura && <EstrellaVerde className="mr-1.5" />}
                           {textoPropuesta(p, t, nombreDe)}
                         </p>
                         <p>
-                          <span className="font-mono">{formatImporte(p.importe)}</span>
+                          <ImportePropuesta p={p} />
                           {' '}<Semaforo puntos={p.puntos} t={t} /> {p.motivos.join(', ')}
                         </p>
                       </>
@@ -1257,7 +1443,7 @@ function Panel({ id, version, t, alCambiar, alBc, alImputar, conceptos, idioma, 
       )}
       {(ingreso
         ? <AManoIngreso m={m} t={t} conciliar={conciliar} conceptos={conceptos} idioma={idioma} alNuevoConcepto={alNuevoConcepto} />
-        : <AManoGasto m={m} t={t} conciliar={conciliar} conceptos={conceptos} idioma={idioma} alNuevoConcepto={alNuevoConcepto} />)}
+        : <AManoGasto m={m} t={t} abonable={!otros.length} conciliar={conciliar} conceptos={conceptos} idioma={idioma} alNuevoConcepto={alNuevoConcepto} />)}
     </div>
   );
 }
@@ -1276,6 +1462,19 @@ const conEfectoIngreso = (codigo, destino = 'NADA') => destino === 'NADA' && !CO
 function efectoDelConcepto(k) {
   if (!k) return { efecto: 'BENEFICIO', casilla: '' };
   return { efecto: k.efecto_beneficio || 'BENEFICIO', casilla: k.efecto_beneficio === 'BENEFICIO_RENTA' ? (k.casilla_irpf || '') : '' };
+}
+
+/**
+ * «Casilla IRPF» de una factura conciliada (30/12/2026, petición del usuario): solo se enseña; se cambia en la propia
+ * factura. Es la del documento (s_files.casilla_irpf) o, sin ella, la de su carpeta.
+ */
+function CasillaFactura({ f }) {
+  const { t } = useTmTr('Documentos');
+  if (!f) return null;
+  const texto = sinCasillaPropia(f.tipo_hacienda)
+    ? destinoIrpf({ en_facturas: true, hacienda_defecto: f.tipo_hacienda }, t)
+    : nombreCasillaIrpf(f.casilla || f.carpeta, t);
+  return <p><span className="font-bold">{t('casilla_irpf', 'Casilla IRPF')}</span>: {texto}</p>;
 }
 
 /**
@@ -1416,12 +1615,12 @@ function Compensar({ m, t, concepto, conciliar, importe = '' }) {
       onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) setEncima(false); }}
       onDrop={soltar}>
       <p className="select-text text-xs font-bold">{t('compensar_titulo3', 'Movimientos con los que se compensa (signo contrario, del importe a asignar)')}: <span className="font-mono">{formatImporte(buscado)}</span></p>
-      <p className="select-text rounded-md border border-dashed border-border p-2 text-xs">{t('compensar_arrastra', 'O arrastra aquí un movimiento de la lista (aunque su importe sea otro).')}</p>
+      <p className="select-text rounded-md border border-dashed border-border p-2 text-xs">{t('compensar_arrastra', 'O arrastra aquí un movimiento de la lista (aunque su importe sea otro).')} <span className="whitespace-nowrap font-bold" aria-hidden="true">(✗ / ⚠)</span></p>
       {soltado?.error && <p role="alert" className="select-text text-sm font-bold">⚠ {soltado.error}</p>}
       {x && (
         <div className="flex flex-col gap-1 rounded-md border-2 border-white p-2 text-sm">
           <div className="flex items-center justify-between gap-2">
-            <span className="select-text">{formatFechaCorta(x.fecha)} · {x.cuenta_alias} · <span className="font-mono">{formatImporte(x.importe)}</span> · {x.concepto_bancario}</span>
+            <span className="select-text">{x.concepto_bancario}{x.cuenta_id !== m.cuenta_id && ` · ${x.cuenta_alias}`}<span className="block font-mono">{formatFechaCorta(x.fecha)}<span className="ml-4">{formatImporte(x.importe)}</span></span></span>
             <Button size="xs" variant="primary" onClick={() => conciliar({ concepto, compensa_movimiento_id: x.id, importe: cuantoX, notas, origen: 'MANUAL' })}>
               {t('compensar_con', 'Seleccionar')}
             </Button>
@@ -1444,7 +1643,8 @@ function Compensar({ m, t, concepto, conciliar, importe = '' }) {
         {lista.map((x) => (
           <li key={x.id} className="flex items-center justify-between gap-2 rounded-md border border-border p-2 text-sm">
             <span className="select-text">
-              {formatFechaCorta(x.fecha)} · {x.cuenta_alias} · <span className="font-mono">{formatImporte(x.importe)}</span> · {x.concepto_bancario}
+              {/* El concepto del banco; la cuenta, solo si es otra (29/12/2026, petición del usuario). */}
+              {x.concepto_bancario}{x.cuenta_id !== m.cuenta_id && ` · ${x.cuenta_alias}`}<span className="block font-mono">{formatFechaCorta(x.fecha)}<span className="ml-4">{formatImporte(x.importe)}</span></span>
             </span>
             <Button size="xs" variant="primary"
               onClick={() => conciliar({ concepto, compensa_movimiento_id: x.id, importe: cuanto, notas, origen: 'MANUAL' })}>
@@ -1591,7 +1791,7 @@ function AManoIngreso({ m, t, conciliar, conceptos, idioma, alNuevoConcepto }) {
   );
 }
 
-function AManoGasto({ m, t, conciliar, conceptos, idioma, alNuevoConcepto }) {
+function AManoGasto({ m, t, abonable, conciliar, conceptos, idioma, alNuevoConcepto }) {
   const [concepto, setConcepto] = useState('FACTURA');
   const [q, setQ] = useState('');
   const [facturas, setFacturas] = useState([]);
@@ -1606,6 +1806,13 @@ function AManoGasto({ m, t, conciliar, conceptos, idioma, alNuevoConcepto }) {
   useEffect(() => { setQ(''); setFacturas([]); setImporte(''); setTocado(false); setNotas(''); setConcepto('FACTURA'); setContratoId(''); setPeriodo(''); }, [m.id, m.libre]);
   const libre = Math.abs(Number(m.libre));
   const autoDe = (f) => Math.min(libre, Number(f.pendiente));
+  // Factura entera y la diferencia como abono (31/12/2026, petición del usuario): lo pagado es menos que la factura porque
+  // se devolvió parte. 0 si el pago ya la cubre. Con varios movimientos marcados no se ofrece: es de un solo pago.
+  const abonoDe = (f) => {
+    const paga = Math.min(tocado ? Math.abs(aNumero(importe)) : libre, libre);
+    const dif = Math.round((Number(f.pendiente) - paga) * 100) / 100;
+    return abonable && paga > 0.004 && dif > 0.004 ? dif : 0;
+  };
   const k = conceptos.find((x) => x.codigo === concepto);
   // «Gasto del año» y «Casilla IRPF» (23/12/2026): al cambiar de concepto, lo que trae ese concepto por defecto.
   const [efecto, setEfecto] = useState(() => efectoDelConcepto(k));
@@ -1675,17 +1882,29 @@ function AManoGasto({ m, t, conciliar, conceptos, idioma, alNuevoConcepto }) {
                 {/* Encaje alto con este pago (23/12/2026, petición del usuario): solo el punto verde, el mismo de las propuestas. */}
                 {f.alta && <span className="mr-1.5 inline-block h-3 w-3 rounded-full bg-success-border align-[-1px]" aria-label={t('encaje_alto', 'Encaje alto')} title={t('encaje_alto', 'Encaje alto')} />}
                 {Number(f.pagado) > 0.004 && (
-                  <Star size={14} strokeWidth={2} fill="var(--color-primary)" className="mr-1 inline align-[-2px]" aria-label={t('estado_SI', 'Conciliado')} />
+                  <Star size={14} strokeWidth={2} className="estrella-conciliada estrella-en-panel mr-1 inline align-[-2px]" aria-label={t('estado_SI', 'Conciliado')} />
                 )}
-                {f.emisor_nombre}{f.numero_factura ? ` · ${f.numero_factura}` : ''} · {formatFechaCorta(f.fecha)} · {' '}
+                {f.emisor_nombre}{f.numero_factura ? ` · ${f.numero_factura}` : ''} · {formatFechaDocumento(f.fecha)} · {' '}
                 {t('pagado', 'pagado {c} de {t}').replace('{c}', formatImporte(f.pagado)).replace('{t}', formatImporte(f.total))}
                 {' · '}{t('pendiente_factura', 'Pendiente')} <span className="font-mono">{formatImporte(f.pendiente)}</span>
               </span>
+              <span className="flex shrink-0 flex-col items-end gap-1">
               <Button size="xs" variant="primary" disabled={libre <= 0.004 || Number(f.pendiente) <= 0.004}
                 title={Number(f.pendiente) <= 0.004 ? t('factura_pagada', 'Ya está pagada entera') : undefined}
                 onClick={() => conciliar({ concepto: 'FACTURA', factura_id: f.id, importe: -Math.abs(tocado ? aNumero(importe) : autoDe(f)), origen: 'MANUAL' })}>
                 {t('conciliar_importe', 'Conciliar {i}').replace('{i}', formatImporte(tocado ? Math.abs(aNumero(importe)) : autoDe(f)))}
               </Button>
+              {abonoDe(f) > 0 && (
+                <Button size="xs" variant="secondary"
+                  title={t('factura_entera_abono_ayuda', 'Se devolvió parte de la compra: la factura queda pagada y la diferencia resta del gasto, también en la renta.')}
+                  onClick={() => conciliar({ origen: 'MANUAL', partes: [
+                    { concepto: 'FACTURA', factura_id: f.id, importe: -Number(f.pendiente) },
+                    { concepto: 'ABONO_GASTO', importe: abonoDe(f) },
+                  ] })}>
+                  {t('factura_entera_abono', 'Factura entera y {i} de abono').replace('{i}', formatImporte(abonoDe(f)))}
+                </Button>
+              )}
+              </span>
             </li>
           ))}
         </ul>

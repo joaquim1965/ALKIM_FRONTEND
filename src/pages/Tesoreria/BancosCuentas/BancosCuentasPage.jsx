@@ -23,7 +23,7 @@
  */
 
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
-import { importeATexto, textoAImporte } from '../../../utils/format';
+import { importeATexto, textoAImporte, formatFechaDocumento } from '../../../utils/format';
 import {
     Landmark, Wallet, ChevronDown, Plus, Save, X as CloseIcon,
     Globe, Hash, Users, UserCheck, Coins, Pencil, CreditCard, KeyRound,
@@ -80,9 +80,7 @@ const formatearSaldo = (cuenta) => {
         .format(Number(saldo));
 };
 
-const formatearFecha = (fecha) => (fecha
-    ? new Date(fecha).toLocaleDateString('es-ES', { day: 'numeric', month: 'numeric', year: 'numeric' })
-    : null);
+const formatearFecha = formatFechaDocumento;
 
 // ───────────────────────────────────────────────────────────────────────────
 // Dato suelto de la ficha del banco

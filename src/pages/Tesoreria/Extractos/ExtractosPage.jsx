@@ -9,7 +9,7 @@ import {
 } from 'lucide-react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { apiFetch, authHeaders } from '../../../services/api';
-import { formatSaldoConFecha, formatFechaCorta } from '../../../utils/format';
+import { formatSaldoConFecha, formatFechaCorta, formatFechaHora } from '../../../utils/format';
 import EditorSecuencia from './EditorSecuencia';
 import VisorExtractos from './VisorExtractos';
 import ComparadorPasos from './ComparadorPasos';
@@ -1063,7 +1063,7 @@ const ExtractosPage = () => {
 
                     <td className="px-5 py-2 text-sm">
                       {config.ultima_sinc
-                        ? <span className="font-bold">{new Date(config.ultima_sinc).toLocaleString('es-ES')}</span>
+                        ? <span className="font-bold">{formatFechaHora(config.ultima_sinc, true)}</span>
                         : <span className="text-[11px] font-bold uppercase tracking-widest">{t('never')}</span>}
                     </td>
 

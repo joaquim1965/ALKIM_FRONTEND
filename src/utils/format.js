@@ -54,16 +54,41 @@ export const formatSaldo = (valor) => {
   return `${NUMERO_ES.format(Math.round(numero))}€`;
 };
 
-/** Fecha corta sin ceros a la izquierda: `8/8/2026`. */
+/**
+ * Fecha para MOSTRAR en cualquier pantalla: `16-04-2026` (dd-mm-aaaa, 29/12/2026, norma del usuario).
+ * Los campos, filtros y envíos al servidor siguen con AAAA-MM-DD.
+ * Con hora «…T22:00:00.000Z» se usa el día LOCAL: cortar el texto daría un día menos.
+ * Un texto que no es una fecha se devuelve tal cual.
+ */
+export const formatFechaDocumento = (valor) => {
+  if (!valor) return '';
+  if (typeof valor === 'string') {
+    const partes = /^(\d{4})-(\d{2})-(\d{2})/.exec(valor);
+    if (!partes) return valor;
+    if (!valor.includes('T')) return `${partes[3]}-${partes[2]}-${partes[1]}`;
+  }
+  const d = new Date(valor);
+  if (Number.isNaN(d.getTime())) return String(valor);
+  return `${String(d.getDate()).padStart(2, '0')}-${String(d.getMonth() + 1).padStart(2, '0')}-${d.getFullYear()}`;
+};
+
+/** Fecha y hora locales para mostrar: `16-04-2026 09:05` (con `segundos`, `09:05:30`). */
+export const formatFechaHora = (valor, segundos = false) => {
+  if (!valor) return '';
+  const d = new Date(typeof valor === 'string' ? valor.replace(' ', 'T') : valor);
+  if (Number.isNaN(d.getTime())) return String(valor);
+  const hora = [d.getHours(), d.getMinutes(), ...(segundos ? [d.getSeconds()] : [])].map((n) => String(n).padStart(2, '0')).join(':');
+  return `${formatFechaDocumento(d)} ${hora}`;
+};
+
+/** La misma fecha `08-08-2026`, pero null si no hay fecha o no es válida. */
 export const formatFechaCorta = (valor) => {
-  if (!valor) return null;
-  const fecha = valor instanceof Date ? valor : new Date(valor);
-  if (Number.isNaN(fecha.getTime())) return null;
-  return fecha.toLocaleDateString('es-ES', { day: 'numeric', month: 'numeric', year: 'numeric' });
+  if (!valor || Number.isNaN(new Date(valor).getTime())) return null;
+  return formatFechaDocumento(valor);
 };
 
 /**
- * Saldo con su fecha de corte: `13.151€ (8/8/2026)`.
+ * Saldo con su fecha de corte: `13.151€ (08-08-2026)`.
  *
  * La fecha nunca es decorativa: un saldo de extracto es una foto del cierre
  * de ese día, no el saldo en tiempo real. Mostrarlo sin fecha invita a

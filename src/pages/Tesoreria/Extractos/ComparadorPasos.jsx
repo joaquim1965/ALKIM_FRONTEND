@@ -3,6 +3,7 @@ import { X, AlertTriangle, CheckCircle } from 'lucide-react';
 import { Button, Spinner } from '../../../components/UI';
 import { apiFetch, authHeaders } from '../../../services/api';
 import { useTmTr } from '../../../contexts/TmTrContext';
+import { formatFechaHora } from '../../../utils/format';
 
 /**
  * Comparar pasos (26/09/2026).
@@ -79,7 +80,7 @@ const ComparadorPasos = ({ cuenta, onClose }) => {
   }, [cuenta.crid]);
 
   const paso = datos?.pasos.find((p) => p.clave === elegido);
-  const fecha = (f) => (f ? new Date(f).toLocaleString('es-ES') : '—');
+  const fecha = (f) => formatFechaHora(f, true) || '—';
 
   return (
     <div className="fixed inset-0 z-[60] flex items-stretch justify-center bg-modal-backdrop/80 p-3" role="dialog" aria-modal="true" aria-labelledby="comparar-titulo">

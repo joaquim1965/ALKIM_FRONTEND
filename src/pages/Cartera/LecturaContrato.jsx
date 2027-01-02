@@ -29,7 +29,7 @@ import { VentanaModal, AvisoError, AvisoAtencion, Ayuda, Campo, CLASE_INPUT, Tab
 import ComparadorCampos, { eleccionInicial, valoresElegidos, cambiosElegidos } from '../../components/Documentos/ComparadorCampos';
 import { apiFetch, authHeaders } from '../../services/api';
 import { useTmTr } from '../../contexts/TmTrContext';
-import { formatImporte } from '../../utils/format';
+import { formatImporte, formatFechaDocumento } from '../../utils/format';
 
 async function pedir(url, opciones = {}) {
   const r = await apiFetch(url, { ...opciones, headers: { ...authHeaders(), 'Content-Type': 'application/json' } });
@@ -39,7 +39,7 @@ async function pedir(url, opciones = {}) {
 }
 
 const hoy = () => new Date().toISOString().slice(0, 10);
-const fechaEs = (f) => (f ? f.split('-').reverse().join('/') : '');
+const fechaEs = formatFechaDocumento;
 const sinAcentos = (s) => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
 // Misma regla que el servidor (Zod): así se avisa ANTES de enviar y se dice qué falla (24/11/2026).
 const EMAIL_VALIDO = /^(?!\.)(?!.*\.\.)([A-Za-z0-9_'+\-.]*)[A-Za-z0-9_+-]@([A-Za-z0-9][A-Za-z0-9-]*\.)+[A-Za-z]{2,}$/;

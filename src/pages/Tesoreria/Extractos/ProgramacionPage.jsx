@@ -9,9 +9,7 @@ import { abrirPantallaRemota } from './PantallaRemota';
 import { apiFetch, authHeaders } from '../../../services/api';
 import { useTmTr } from '../../../contexts/TmTrContext';
 import useEmpresaActiva, { esDeLaEmpresa } from '../../../hooks/useEmpresaActiva';
-import {
-  formatSaldoConFecha, formatProximaEjecucion,
-} from '../../../utils/format';
+import { formatSaldoConFecha, formatProximaEjecucion, formatFechaHora } from '../../../utils/format';
 
 /**
  * Tesorería → Descargas programadas.
@@ -450,7 +448,7 @@ const ProgramacionPage = () => {
                       <div className="flex items-center gap-2">
                         {estadoIcono(row.ultimo_estado)}
                         {row.ultimo_intento
-                          ? <span className="font-bold">{new Date(row.ultimo_intento).toLocaleString('es-ES')}</span>
+                          ? <span className="font-bold">{formatFechaHora(row.ultimo_intento, true)}</span>
                           : <span className="text-xs font-bold uppercase tracking-widest">{t('never')}</span>}
                       </div>
                       {row.ultimo_error_consecutivo > 0 && (

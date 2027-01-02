@@ -17,7 +17,7 @@
  */
 import React from 'react';
 import { TablaTema, claseFila, TD, CLASE_INPUT, SinDato } from '../UI/TemaPagina';
-import { formatImporte, textoAImporte } from '../../utils/format';
+import { formatImporte, textoAImporte, formatFechaDocumento } from '../../utils/format';
 import CampoFecha from '../UI/CampoFecha';
 
 // Botón de opción con el color de la fila: vacío = solo el círculo; elegido = círculo con un punto dentro.
@@ -40,7 +40,7 @@ export function verValor(campo, v) {
   if (vacio(v)) return null;
   if (campo.tipo === 'importe') return formatImporte(v, '€');
   if (campo.tipo === 'numero') return String(Number(v)).replace('.', ',');
-  if (campo.tipo === 'fecha') return String(v).slice(0, 10).split('-').reverse().join('/');
+  if (campo.tipo === 'fecha') return formatFechaDocumento(v);
   if (campo.tipo === 'personas') return v.map((id) => campo.opciones?.find(([k]) => String(k) === String(id))?.[1] || `#${id}`).join(' · ');
   if (campo.tipo === 'lista') return campo.opciones?.find(([k]) => k === v)?.[1] || String(v);
   return String(v);

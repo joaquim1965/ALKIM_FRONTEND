@@ -12,6 +12,7 @@ import userService from '../services/userService';
 import authService from '../services/authService';
 import UserSettingsStyled from '../components/Settings/UserSettingsStyled';
 import { AlertTriangle, CheckCircle } from 'lucide-react';
+import { formatFechaHora } from '../utils/format';
 
 const UserSettings = ({ targetUser, onClose, onUserUpdated }) => {
     const { user: currentUser, setUser, fetchMe, getEnumLabel, enums, setTheme, setLanguage } = useStore();
@@ -125,9 +126,9 @@ const UserSettings = ({ targetUser, onClose, onUserUpdated }) => {
                     filasxtabla: user.filasxtabla || 50
                 },
                 security: {
-                    ultima_sesion: user.ultima_sesion ? new Date(user.ultima_sesion).toLocaleString() : '—',
+                    ultima_sesion: user.ultima_sesion ? formatFechaHora(user.ultima_sesion, true) : '—',
                     tpomax_sesion_horas: user.tpomax_sesion_horas || 24,
-                    ultima_actividad: user.ultima_actividad ? new Date(user.ultima_actividad).toLocaleString() : '—',
+                    ultima_actividad: user.ultima_actividad ? formatFechaHora(user.ultima_actividad, true) : '—',
                     tpomax_inactividad_min: user.tpomax_inactividad_min || 60
                 },
                 session: {

@@ -29,7 +29,7 @@ import {
   CabeceraPagina, Panel, CabeceraPanel, Campo, Leyenda, AvisoError, AvisoAtencion, Ayuda, SinDato,
   VentanaModal, TablaTema, claseFila, TD, FilaVacia, CLASE_INPUT, Recuadro, BotonFila, BotonAnadir,
 } from '../../components/UI/TemaPagina';
-import { formatPorcentaje } from '../../utils/format';
+import { formatPorcentaje, formatFechaDocumento } from '../../utils/format';
 import CampoFecha from '../../components/UI/CampoFecha';
 import { ANCHO_FECHA } from '../../utils/anchoLista';
 import InputNumero from '../../components/UI/InputNumero';
@@ -478,8 +478,8 @@ export default function EntidadesPage() {
                     <td className={`${TD} font-black tracking-tight`}>{s.socio_nombre}</td>
                     <td className={TD}>{t(`papel_${s.tipo.toLowerCase()}`, s.tipo)}</td>
                     <td className={`${TD} text-right font-mono`}>{formatPorcentaje(s.porcentaje)}</td>
-                    <td className={`${TD} font-mono`}>{fecha(s.fecha_desde)}</td>
-                    <td className={`${TD} font-mono`}>{fecha(s.fecha_hasta) || t('vigente', 'vigente')}</td>
+                    <td className={`${TD} font-mono`}>{formatFechaDocumento(s.fecha_desde)}</td>
+                    <td className={`${TD} font-mono`}>{formatFechaDocumento(s.fecha_hasta) || t('vigente', 'vigente')}</td>
                   </tr>
                 ))}
                 {!socios.length && <FilaVacia columnas={6}>{t('sin_socios', 'Sin socios registrados.')}</FilaVacia>}
